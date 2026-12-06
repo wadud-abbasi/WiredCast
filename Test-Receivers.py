@@ -24,9 +24,8 @@ def check_airplay():
     query = ("@(Get-NetIPAddress -AddressFamily IPv4 | Where-Object {"
              "(Get-NetAdapter -InterfaceIndex $_.InterfaceIndex -ErrorAction SilentlyContinue).MediaType -eq '802.3' "
              "-and (Get-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $_.InterfaceIndex -ErrorAction SilentlyContinue)} "
-             "| Select-Object InterfaceIndex,IPAddress) | ConvertTo-Json -Compress -AsArray")
-    # Windows PowerShell 5.1 has no ConvertTo-Json -AsArray.
-    data = ps(query.replace(" | ConvertTo-Json -Compress -AsArray", " | ConvertTo-Json -Compress"))
+             "| Select-Object InterfaceIndex,IPAddress) | ConvertTo-Json -Compress")
+    data = ps(query)
     adapters = json.loads(data or "[]")
     if isinstance(adapters, dict):
         adapters = [adapters]
@@ -70,7 +69,22 @@ def check_video():
     return False
 
 
+def check_usb_network():
+    # Normal Windows network adapters have an interface index and IP bindings.
+    # A USB capture interface alone cannot be selected as an ICS client link.
+    names = ps("Get-NetAdapter -IncludeHidden | Where-Object {"
+               "$_.Status -eq 'Up' -and ($_.PnPDeviceID -like 'USB\\VID_05AC*' "
+               "-or $_.InterfaceDescription -match 'Apple Mobile Device Ethernet|Thunderbolt.*Network|USB4.*(P2P|Network)')} "
+               "| Select-Object -ExpandProperty Name")
+    if names:
+        print("Candidate USB network adapters:", names.replace("\n", ", "))
+        print("Verify on the iPad with other network connections off. Host enumeration cannot prove internet access.")
+    else:
+        print("No active Apple USB or Thunderbolt network adapter detected for Windows internet sharing.")
+
+
 if __name__ == "__main__":
+    check_usb_network()
     net = check_airplay()
     usb = check_video()
     print("Host Ethernet discovery and RTSP:", net, "| Live USB video:", usb)

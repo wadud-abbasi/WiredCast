@@ -8,7 +8,12 @@ $sourceFiles = @('WiredCast.cs','WiredCast.exe','USBMirror-0.4.1-win-x64.exe','B
 foreach ($name in $sourceFiles) {if (!(Test-Path -LiteralPath (Join-Path $source $name))) {throw "Missing $name"}}
 if (!(Test-Path "$source\upstream\USBMirror\src\main.cpp")) {throw 'Initialize the USBMirror submodule first.'}
 New-Item -ItemType Directory -Force $target | Out-Null
-foreach ($name in $sourceFiles) {Copy-Item -LiteralPath (Join-Path $source $name) -Destination $target -Force}
+foreach ($name in $sourceFiles) {
+    $existing = Join-Path $target $name
+    $file = Join-Path $source $name
+    if ((Test-Path -LiteralPath $existing) -and (Get-FileHash $existing).Hash -eq (Get-FileHash $file).Hash) {continue}
+    Copy-Item -LiteralPath $file -Destination $target -Force
+}
 # Export the upstream source tree without copying its Git worktree pointer.
 & robocopy "$source\upstream\USBMirror" "$target\upstream\USBMirror" /E /XD .git /XF .git /R:1 /W:1 /NFL /NDL /NJH /NJS
 if ($LASTEXITCODE -ge 8) {throw "Source copy failed ($LASTEXITCODE)"}
