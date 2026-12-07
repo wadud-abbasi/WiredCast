@@ -23,7 +23,7 @@ def records(*args):
 def check_airplay():
     query = ("Get-NetIPAddress -AddressFamily IPv4 | Where-Object {"
              "$_.AddressState -eq 'Preferred' -and $_.IPAddress -ne '127.0.0.1'} "
-             "| Select-Object InterfaceIndex,IPAddress | ConvertTo-Json -Compress")
+            "| Select-Object InterfaceIndex,InterfaceAlias,IPAddress | ConvertTo-Json -Compress")
     data = ps(query)
     adapters = json.loads(data or "[]")
     if isinstance(adapters, dict):
@@ -42,11 +42,15 @@ def check_airplay():
             for adapter in adapters:
                 if adapter["InterfaceIndex"] != int(index):
                     continue
-                with socket.create_connection((adapter["IPAddress"], int(port)), timeout=3) as connection:
-                    connection.sendall(b"OPTIONS * RTSP/1.0\r\nCSeq: 1\r\n\r\n")
-                    status = connection.recv(1024).split(b"\r\n")[0]
-                print("Ethernet", adapter["IPAddress"], name.strip(), status.decode(errors="replace"))
-                if status.startswith((b"RTSP/1.0 200 ", b"RTSP/1.0 409 ")):
+                try:
+                    with socket.create_connection((adapter["IPAddress"], int(port)), timeout=3) as connection:
+                        connection.sendall(b"OPTIONS * RTSP/1.0\r\nCSeq: 1\r\n\r\n")
+                        status = connection.recv(1024).split(b"\r\n")[0]
+                except OSError as error:
+                    print(adapter["InterfaceAlias"], adapter["IPAddress"], error)
+                    continue
+                print(adapter["InterfaceAlias"], adapter["IPAddress"], name.strip(), status.decode(errors="replace"))
+                if status.startswith(b"RTSP/1.0 200 "):
                     passed.add(int(index))
     return bool(passed)
 
@@ -88,5 +92,5 @@ if __name__ == "__main__":
     check_usb_network()
     net = check_airplay()
     usb = check_video() if "--discovery-only" not in sys.argv else None
-    print("Host Ethernet discovery and RTSP:", net, "| Live preview:", usb)
+    print("Host discovery and RTSP:", net, "| Live preview:", usb)
     sys.exit(0 if net and usb is not False else 1)

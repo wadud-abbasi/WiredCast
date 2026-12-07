@@ -138,12 +138,17 @@ internal sealed class WiredCast : Form
                         BeginInvoke((Action)delegate{network.Text=summary;if(switchPage)views.SelectedIndex=1;});
                     }
                     usb.Fps=(uint)settings.Fps;lan.Fps=usb.Fps;
+                    usb.Decoder=(uint)settings.UsbDecoder;
+                    usb.Volume=lan.Volume=settings.Volume;
                     usb.Poll(usbEnabled&&!net.UsbLink&&!changingMode,preferred);
                     int running=0,ready=0;
                     if(lanError==null)NativeCapture.im_wireless_receiver_get_status(out running,out ready);
                     if(ready!=0)lan.Poll(true,"");
                     string info=lanError ?? (ready!=0 ? lan.Message : running!=0 ? "Starting AirPlay…" : "AirPlay stopped. Select Retry.");
-                    UpdateUi(net.UsbLink?"USB is carrying Ethernet. Choose WiredCast in iPad Screen Mirroring.":usb.Message,info,usb.Choices.Select(d=>new Choice{Id=d.id,Name=String.IsNullOrWhiteSpace(d.name)?"Apple USB device":d.name}).ToArray(),lan.Active&&!wasLan);
+                    string usbText=usb.Message;
+                    if(net.UsbLink)usbText="USB is carrying Ethernet. Choose WiredCast in iPad Screen Mirroring.";
+                    if(net.IpadDisabled&&usb.Choices.Length==0)usbText="Choose USB mode → Return to direct USB capture to re-enable the iPad.";
+                    UpdateUi(usbText,info,usb.Choices.Select(d=>new Choice{Id=d.id,Name=String.IsNullOrWhiteSpace(d.name)?"Apple USB device":d.name}).ToArray(),lan.Active&&!wasLan);
                     wasLan=lan.Active;wake.WaitOne(900);
                 }
             }

@@ -12,6 +12,7 @@ using System.Web.Script.Serialization;
 internal sealed class NetworkStatus {
     [DllImport("iphlpapi.dll")] static extern int GetBestInterface(uint dest,out uint index);
     public bool UsbLink;
+    public bool IpadDisabled;
     public string Text;
     static string Type(NetworkInterface n){return n.NetworkInterfaceType==NetworkInterfaceType.Wireless80211?"Wi-Fi":"Ethernet";}
     static Dictionary<string,string> Sharing(){
@@ -43,6 +44,15 @@ internal sealed class NetworkStatus {
             }
             result.UsbLink=client!=null;
             string label="PC internet over USB: no iPad network link detected";
+            if(!result.UsbLink){
+                using(var s=new ManagementObjectSearcher("SELECT PNPDeviceID FROM Win32_PnPEntity WHERE Present=True AND ConfigManagerErrorCode=22"))
+                using(var rows=s.Get())foreach(ManagementObject row in rows){
+                    var id=Convert.ToString(row["PNPDeviceID"]);
+                    if(id.StartsWith(@"USB\VID_05AC&PID_12AB\",StringComparison.OrdinalIgnoreCase))result.IpadDisabled=true;
+                    row.Dispose();
+                }
+                if(result.IpadDisabled)label="PC internet over USB: iPad USB device disabled in Windows (Code 22)";
+            }
             if(client!=null){
                 var config=Sharing();
                 bool shared=config!=null && config.ContainsKey("PrivateId") && String.Equals(client.Id.Trim('{','}'),config["PrivateId"].Trim('{','}'),StringComparison.OrdinalIgnoreCase)

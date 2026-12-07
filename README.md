@@ -6,7 +6,7 @@ WiredCast mirrors an iPad in one Windows window. USB-C and AirPlay have separate
 
 Download the Windows setup ZIP from [Releases](https://github.com/wadud-abbasi/WiredCast/releases), extract it, and run **Install.cmd**. Approve the administrator prompt. Launch **WiredCast** from Start. Use **Settings → Apps → Installed apps → WiredCast** to uninstall. The setup downloads pinned dependencies and verifies their SHA-256 digests. Allow about 500 MB of downloads on the first installation. Windows x64, Apple Devices, and the Microsoft .NET Framework are required.
 
-The application, USB driver helper, AirPlay host, GStreamer plugins, and third-party notices live under **%ProgramFiles%\WiredCast\0.2.0**. The Start menu shortcut points there. Build downloads and capture logs live under **%LOCALAPPDATA%\WiredCast**. Display settings are per user under **HKCU\Software\WiredCast**. The source checkout contains WiredCast code and setup scripts. The release includes the compiled AirPlay host. Building the same host from source requires Visual Studio C++ Build Tools with C++20 support. Run **Build.ps1** for a local build or **Install.cmd** for a machine installation.
+The application, USB driver helper, AirPlay host, GStreamer plugins, and third-party notices live under **%ProgramFiles%\WiredCast\0.2.1**. The Start menu shortcut points there. Build downloads and capture logs live under **%LOCALAPPDATA%\WiredCast**. Display settings are per user under **HKCU\Software\WiredCast**. The source checkout contains WiredCast code and setup scripts. The release includes the compiled AirPlay host. Building the same host from source requires Visual Studio C++ Build Tools with C++20 support. Run **Build.ps1** for a local build or **Install.cmd** for a machine installation.
 
 ## Connect
 
@@ -20,16 +20,25 @@ USB networking is experimental and limited to the tested Apple USB product ID 12
 
 ## Advanced settings
 
-Click **Advanced…** to choose AirPlay resolution, frame rate, video/audio synchronization and extra UxPlay arguments. The FPS setting also controls the USB preview cap. Applying settings restarts the receivers. Supported extra arguments include overscan, BT.709, software decoding, audio latency and window/session behavior. WiredCast owns video/audio routing to its embedded previews.
+Click **Advanced…** to choose AirPlay resolution, frame rate, video/audio synchronization and extra UxPlay arguments. The frame rate also controls the USB preview cap. Applying settings restarts the receivers.
+
+- **Direct USB decoder** offers Automatic, Prefer GPU and Software compatibility.
+- **AirPlay decoder → Prefer GPU when available** lets GStreamer select a compatible H.264 decoder, including Direct3D 11 on Windows. This applies to AirPlay over Ethernet, Wi-Fi and a USB network link. Leave it unchecked for the bundled software decoder.
+- **Playback volume** applies to both transports. Set it to zero to mute.
 
 ## Diagnostics
 
 **%LOCALAPPDATA%\WiredCast\Logs\capture.log** records device discovery, USB handshake, AirPlay startup, and frame counters. Run **Test-Receivers.py** with a live source, Python 3 and Bonjour's dns-sd.exe for discovery, RTSP and video checks. An empty preview in USB network mode should be tested through iPad Screen Mirroring. In direct capture mode, unlock the iPad and use **Retry** after a handshake failure.
 
+If the header reports **Windows Code 22**, the iPad USB device is disabled. Choose **USB mode → Return to direct USB capture**, approve the administrator prompt, then follow the reconnect instructions. After direct capture is restored, you can switch back to sharing PC internet if desired.
+
+To test AirPlay decoding independently of an iPad, run `python Test-AirPlayDecoder.py "C:\Program Files\WiredCast\0.2.1\AirPlay" --require-gpu` with FFmpeg on your PATH. It sends a 12-frame H.264 clip through software, automatic and Direct3D 11 decoding and checks the frame data for the preview. Omit `--require-gpu` on PCs without a compatible GPU.
+
 ## References
 
 - [UxPlay](https://github.com/FDH2/UxPlay) provides the AirPlay receiver.
 - [uxplay-windows](https://github.com/leapbtw/uxplay-windows) provides the supplemental playback, autodetect, level and volume plugins from its pinned Windows release.
+- The [MSYS2 UCRT64 GStreamer plugins](https://packages.msys2.org/package/mingw-w64-ucrt-x86_64-gst-plugins-bad) provide the matching 1.28.3 Direct3D 11 decoder and support libraries.
 - [USB Mirror v0.4.1](https://github.com/elghifari/USBMirror/tree/v0.4.1) provides the direct USB capture runtime and device driver utility.
 - [iPhoneMirror v1.8.3](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.3) provides the matching AirPlay host protocol, host source and UxPlay runtime. Build-Host.ps1 reproduces the WiredCast customizations using hash-verified upstream source.
 - [Windows USB reverse-tethering experiment](https://github.com/0xaander/iphone-usb-reverse-tethering-windows) and [Microsoft's USB composite interface enumeration documentation](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/support-for-interface-collections) informed the separate USB networking mode.

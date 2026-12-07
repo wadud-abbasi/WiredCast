@@ -1,4 +1,4 @@
-param([string]$Output = (Join-Path $env:LOCALAPPDATA 'WiredCast\Build\0.2.0'))
+param([string]$Output = (Join-Path $env:LOCALAPPDATA 'WiredCast\Build\0.2.1'))
 $ErrorActionPreference='Stop'
 New-Item -ItemType Directory -Force $Output | Out-Null
 $cache=Join-Path $env:LOCALAPPDATA 'WiredCast\Packages'
@@ -49,6 +49,15 @@ try {
     }
 } finally {$z.Dispose()}
 $hostFile="$Output\AirPlay\iPhoneMirror.UxPlayHost.exe"
+$gstBase='https://repo.msys2.org/mingw/ucrt64'
+$gstPlugin='mingw-w64-ucrt-x86_64-gst-plugins-bad-1.28.3-1-any.pkg.tar.zst'
+$gstLibs='mingw-w64-ucrt-x86_64-gst-plugins-bad-libs-1.28.3-1-any.pkg.tar.zst'
+$archive=Get-Package $gstPlugin "$gstBase/$gstPlugin" '9523E9AD4A48A9A494552817BAE82B5BA0E6309CE31211C37FEBC5B9627633EC'
+& tar.exe -xf $archive -C "$Output\AirPlay" --strip-components 1 'ucrt64/lib/gstreamer-1.0/libgstd3d11.dll'
+if($LASTEXITCODE){throw 'Could not extract the AirPlay Direct3D plugin.'}
+$archive=Get-Package $gstLibs "$gstBase/$gstLibs" 'FC5E30399874633CD235DC9198883EE92F25738D38EA5931740AFD2BE3306271'
+& tar.exe -xf $archive -C "$Output\AirPlay" --strip-components 1 'ucrt64/bin/libgstd3d11-1.0-0.dll' 'ucrt64/bin/libgstd3dshader-1.0-0.dll' 'ucrt64/bin/libgstdxva-1.0-0.dll' 'ucrt64/bin/libgstcodecs-1.0-0.dll'
+if($LASTEXITCODE){throw 'Could not extract the AirPlay Direct3D dependencies.'}
 if(Test-Path "$PSScriptRoot\WiredCast.AirPlayHost.exe"){
     if((Get-FileHash "$PSScriptRoot\WiredCast.AirPlayHost.exe").Hash -ne (Get-Content "$PSScriptRoot\Host.sha256").Trim()){throw 'Unexpected AirPlay host digest'}
     Copy-Item "$PSScriptRoot\WiredCast.AirPlayHost.exe" $hostFile -Force

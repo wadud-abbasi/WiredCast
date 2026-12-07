@@ -49,6 +49,9 @@ try{
     if($Mode -eq 'Capture'){
         & "$PSScriptRoot\Share-Internet.ps1" -Off
         Restore-State $d $bindings
+        if($d.Problem -eq 'CM_PROB_DISABLED'){
+            Enable-PnpDevice -InstanceId $d.InstanceId -Confirm:$false
+        }
         Replug $d.InstanceId
         Write-Host 'Select USB-C and enable USB capture in WiredCast.'
     }else{

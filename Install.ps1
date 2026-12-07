@@ -6,7 +6,7 @@ if(!$admin){
     exit $p.ExitCode
 }
 $root=Join-Path $env:ProgramW6432 'WiredCast'
-$final=Join-Path $root '0.2.0'
+$final=Join-Path $root '0.2.1'
 New-Item -ItemType Directory -Force $root | Out-Null
 if(Get-Process WiredCast -ErrorAction SilentlyContinue){throw 'Close WiredCast before installing the update.'}
 $stage=Join-Path $root ('stage-'+[Guid]::NewGuid().ToString('N'))
@@ -21,7 +21,7 @@ try {
     $link.TargetPath="$final\WiredCast.exe"; $link.WorkingDirectory=$final;$link.Save()
     $key='HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WiredCast'
     New-Item $key -Force | Out-Null
-    $meta=@{DisplayName='WiredCast';DisplayVersion='0.2.0';InstallLocation=$final;DisplayIcon="$final\WiredCast.exe";UninstallString=('powershell.exe -NoProfile -File "'+$final+'\Uninstall.ps1"')}
+    $meta=@{DisplayName='WiredCast';DisplayVersion='0.2.1';InstallLocation=$final;DisplayIcon="$final\WiredCast.exe";UninstallString=('powershell.exe -NoProfile -File "'+$final+'\Uninstall.ps1"')}
     foreach($name in $meta.Keys){New-ItemProperty $key -Name $name -Value $meta[$name] -PropertyType String -Force | Out-Null}
     foreach($proto in 'TCP','UDP'){
         $rule="WiredCast-AirPlay-$proto"

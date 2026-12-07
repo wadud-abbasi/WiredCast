@@ -86,6 +86,8 @@ internal sealed class Receiver : IDisposable
     public string Message { get; private set; }
     public bool Active { get; private set; }
     public uint Fps=60;
+    public uint Decoder;
+    public int Volume=100;
     public Receiver(bool lan, IntPtr surface) { this.lan=lan; this.surface=surface; }
     public void Reset() { Stop(); attempted=null; }
     void Stop()
@@ -95,7 +97,11 @@ internal sealed class Receiver : IDisposable
     }
     public void Poll(bool enabled, string preferred)
     {
-        if(!enabled){if(session!=0) Reset(); Message="USB capture paused"; return;}
+        if(!enabled){
+            if(session!=0 || attempted!=null)Reset();
+            if(Choices.Length!=0)Choices=new NativeCapture.Device[0];
+            Message="USB capture paused"; return;
+        }
         if(session!=0){
             var state=new NativeCapture.Status {size=(uint)Marshal.SizeOf(typeof(NativeCapture.Status))};
             if(NativeCapture.im_session_get_status(session,ref state)!=0){Stop();Message="Cannot read capture state. Select Retry.";return;}
@@ -127,7 +133,7 @@ internal sealed class Receiver : IDisposable
                 Stop();Message="USB capture filter unavailable. Open Driver setup, then reconnect.";return;
             }
         }
-        var opts=new NativeCapture.Options {size=(uint)Marshal.SizeOf(typeof(NativeCapture.Options)),version=18,fps=Fps,audio=1,volume=1};
+        var opts=new NativeCapture.Options {size=(uint)Marshal.SizeOf(typeof(NativeCapture.Options)),version=18,fps=Fps,audio=Volume>0?1:0,volume=Volume/100f,decoder=lan?0:Decoder};
         int rc=lan ? NativeCapture.im_wireless_session_create(selected.id,ref opts,out session) : NativeCapture.im_session_create(selected.id,ref opts,out session);
         if(rc==0 && session!=0) rc=NativeCapture.im_session_attach_preview(session,surface);
         if(rc!=0 || session==0){Stop();Message="Could not open preview ("+rc+"). Select Retry.";return;}

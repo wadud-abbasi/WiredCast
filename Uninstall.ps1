@@ -2,7 +2,7 @@ $ErrorActionPreference='Stop'
 $admin=([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if(!$admin){$p=Start-Process powershell.exe -Verb RunAs -ArgumentList ('-NoProfile -File "'+$PSCommandPath+'"') -Wait -PassThru;exit $p.ExitCode}
 $root=Join-Path $env:ProgramW6432 'WiredCast'
-$dir=Join-Path $root '0.2.0'
+$dir=Join-Path $root '0.2.1'
 if([IO.Path]::GetFullPath($PSScriptRoot) -ne $dir){throw 'Run the installed uninstaller from Windows Installed apps.'}
 if(Get-Process WiredCast -ErrorAction SilentlyContinue){throw 'Close WiredCast before uninstalling.'}
 foreach($proto in 'TCP','UDP'){Get-NetFirewallRule -Name "WiredCast-AirPlay-$proto" -ErrorAction SilentlyContinue | Remove-NetFirewallRule}
