@@ -1,19 +1,62 @@
-$ErrorActionPreference = 'Stop'
-$compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-& $compiler /nologo /target:winexe /platform:x64 /optimize+ "/out:$PSScriptRoot\WiredCast.exe" "$PSScriptRoot\WiredCast.cs"
-if ($LASTEXITCODE) { throw 'WiredCast compilation failed' }
-$file = Join-Path $PSScriptRoot 'USBMirror-0.4.1-win-x64.exe'
-$hash = '82DBDBF17FB0BBBCFEC1598E19B1DD758D7475596E3385E7D44B7E24FB90EEDB'
-if (!(Test-Path -LiteralPath $file)) {
-    $cached = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'Downloads\USBMirror-0.4.1-win-x64.exe'
-    if ((Test-Path $cached) -and (Get-FileHash $cached).Hash -eq $hash) { Copy-Item -LiteralPath $cached -Destination $file }
-    else {
-        $tmp = [IO.Path]::GetTempFileName()
+param([string]$Output = (Join-Path $env:LOCALAPPDATA 'WiredCast\Build\0.2.0'))
+$ErrorActionPreference='Stop'
+New-Item -ItemType Directory -Force $Output | Out-Null
+$cache=Join-Path $env:LOCALAPPDATA 'WiredCast\Packages'
+New-Item -ItemType Directory -Force $cache | Out-Null
+function Get-Package($name,$url,$sha) {
+    $file=Join-Path $cache $name
+    if (!(Test-Path -LiteralPath $file) -or (Get-FileHash -LiteralPath $file).Hash -ne $sha) {
+        $tmp=Join-Path $cache ([Guid]::NewGuid().ToString()+'.tmp')
         try {
-            Invoke-WebRequest -UseBasicParsing 'https://github.com/elghifari/USBMirror/releases/download/v0.4.1/USBMirror-0.4.1-win-x64.exe' -OutFile $tmp
-            if ((Get-FileHash $tmp).Hash -ne $hash) { throw 'USB Mirror download hash mismatch' }
-            Copy-Item -LiteralPath $tmp -Destination $file
-        } finally { Remove-Item -LiteralPath $tmp }
+            & curl.exe --fail --location --silent --show-error $url --output $tmp
+            if ($LASTEXITCODE -or (Get-FileHash $tmp).Hash -ne $sha) {throw "Download verification failed for $name"}
+            Move-Item -LiteralPath $tmp -Destination $file -Force
+        } finally {if(Test-Path $tmp){Remove-Item -LiteralPath $tmp}}
     }
+    return $file
 }
-if ((Get-FileHash $file).Hash -ne $hash) { throw 'Unexpected USB Mirror executable hash' }
+$usb=Get-Package 'USBMirror-0.4.1-win-x64.exe' 'https://github.com/elghifari/USBMirror/releases/download/v0.4.1/USBMirror-0.4.1-win-x64.exe' '82dbdbf17fb0bbbcfec1598e19b1dd758d7475596e3385e7d44b7e24fb90eedb'
+$lan=Get-Package 'iphone-mirror-1.8.3.zip' 'https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.3/iPhoneMirror-v1.8.3-win-x64.zip' '97c5ded39a9437069cb24fd4ee59fe9775c1ebcf2700e3fd6305c9e424396bf0'
+$report=[IO.Path]::GetTempFileName()
+try {
+    $run=Start-Process -FilePath $usb -ArgumentList ('--bundle-check "'+$report+'"') -PassThru -Wait -WindowStyle Hidden
+    $result=Get-Content -Raw -LiteralPath $report | ConvertFrom-Json
+    if ($run.ExitCode -ne 0 -or !$result.passed) {throw 'USB engine validation failed'}
+    foreach($name in 'iPhoneMirror.Core.dll','iPhoneMirror.UsbConfigurationSwitch.exe','libusb-1.0.dll','libusb0.dll','USBMirror.Driver.exe','LICENSE','SOURCE.md','runtime-provenance.json'){
+        Copy-Item -LiteralPath (Join-Path $result.cacheDirectory $name) -Destination $Output -Force
+    }
+} finally {Remove-Item -LiteralPath $report}
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$z=[IO.Compression.ZipFile]::OpenRead($lan)
+try {
+    $prefix='iPhoneMirror-v1.8.3-win-x64/Wireless/UxPlay/'
+    $target=[IO.Path]::GetFullPath((Join-Path $Output 'AirPlay'))+'\'
+    foreach($entry in $z.Entries){
+        if(!$entry.FullName.StartsWith($prefix) -or !$entry.Name){continue}
+        $path=[IO.Path]::GetFullPath((Join-Path $target $entry.FullName.Substring($prefix.Length)))
+        if(!$path.StartsWith($target,[StringComparison]::OrdinalIgnoreCase)){throw 'Invalid archive path'}
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path)) | Out-Null
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$path,$true)
+    }
+    [IO.Compression.ZipFileExtensions]::ExtractToFile($z.GetEntry('iPhoneMirror-v1.8.3-win-x64/THIRD_PARTY_NOTICES.md'),(Join-Path $Output 'THIRD_PARTY_NOTICES.md'),$true)
+} finally {$z.Dispose()}
+$plugins=Get-Package 'uxplay-windows-2.0.0.1736.zip' 'https://github.com/leapbtw/uxplay-windows/releases/download/2.0.0.1736/uxplay-windows.zip' '9d3a51c15fc9db857351195e7eb7bbb21700d9ae25d936a54bcf8536b62cca18'
+$z=[IO.Compression.ZipFile]::OpenRead($plugins)
+try {
+    foreach($name in 'playback','autodetect','volume','level'){
+        $rel="lib/gstreamer-1.0/libgst$name.dll"
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($z.GetEntry($rel),(Join-Path "$Output\AirPlay" $rel),$true)
+    }
+} finally {$z.Dispose()}
+$hostFile="$Output\AirPlay\iPhoneMirror.UxPlayHost.exe"
+if(Test-Path "$PSScriptRoot\WiredCast.AirPlayHost.exe"){
+    if((Get-FileHash "$PSScriptRoot\WiredCast.AirPlayHost.exe").Hash -ne (Get-Content "$PSScriptRoot\Host.sha256").Trim()){throw 'Unexpected AirPlay host digest'}
+    Copy-Item "$PSScriptRoot\WiredCast.AirPlayHost.exe" $hostFile -Force
+}else{& "$PSScriptRoot\Build-Host.ps1" -Destination $hostFile}
+$compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+& $compiler /nologo /codepage:65001 /reference:System.Management.dll /reference:System.Web.Extensions.dll /target:winexe /platform:x64 /optimize+ "/out:$Output\WiredCast.exe" "$PSScriptRoot\WiredCast.cs" "$PSScriptRoot\Capture.cs" "$PSScriptRoot\NetworkStatus.cs" "$PSScriptRoot\Settings.cs"
+if($LASTEXITCODE){throw 'Compilation failed'}
+& $compiler /nologo /codepage:65001 /target:exe /platform:x64 /optimize+ "/out:$Output\WiredCast.UsbMode.exe" "$PSScriptRoot\ModeTool.cs"
+if($LASTEXITCODE){throw 'USB mode tool compilation failed'}
+Copy-Item -LiteralPath "$PSScriptRoot\InternetMode.ps1","$PSScriptRoot\Share-Internet.ps1","$PSScriptRoot\README.md","$PSScriptRoot\Uninstall.ps1" -Destination $Output -Force
+Write-Host "Built $Output\WiredCast.exe"

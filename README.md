@@ -1,41 +1,35 @@
 # WiredCast for Windows
 
-WiredCast starts two receivers from one window. Use **Screen Mirroring** on the iPad to reach UxPlay over a shared Ethernet LAN. Plug a trusted iPad into a USB data port for USB Mirror. The Windows computer displays the iPad screen.
+WiredCast mirrors an iPad in one Windows window. USB-C and AirPlay have separate preview tabs. The USB engine runs inside WiredCast. A background UxPlay process supplies video and audio to the AirPlay tab.
 
-## Set up
+## Install
 
-1. Install [uxplay-windows](https://github.com/leapbtw/uxplay-windows) in its default folder, including Bonjour. This launcher was tested against wrapper 1.72.1-3 and UxPlay 1.72.
-2. Install [Apple Devices](https://apps.microsoft.com/detail/9NP83LWLPZ9K). Connect and unlock the iPad and accept **Trust** when asked.
-3. Run `git -c core.longpaths=true clone --recurse-submodules https://github.com/wadud-abbasi/WiredCast.git`, or download and extract the WiredCast release ZIP. From that folder run `.\Build.ps1` in PowerShell. The build uses the Windows x64 .NET Framework compiler and obtains [USB Mirror 0.4.1](https://github.com/elghifari/USBMirror/releases/tag/v0.4.1), checking its SHA-256 before use.
-4. On first use open USB Mirror, select **Tools → Driver setup** and install the capture filter for your device if prompted. Reconnect the unlocked iPad after installation. An administrator must approve changes to the driver.
-5. Open **WiredCast.exe**. It reuses running receivers. It requests USB capture when USB Mirror enables Connect for one detected device. With multiple devices, choose one in USB Mirror and press **Connect USB**. The receiver provides its own preview, device selection, audio controls and reconnect behavior. Closing WiredCast leaves the receiver applications available. Use their own quit controls to end them.
+Download the Windows setup ZIP from [Releases](https://github.com/wadud-abbasi/WiredCast/releases), extract it, and run **Install.cmd**. Approve the administrator prompt. Launch **WiredCast** from Start. Use **Settings → Apps → Installed apps → WiredCast** to uninstall. The setup downloads pinned dependencies and verifies their SHA-256 digests. Allow about 500 MB of downloads on the first installation. Windows x64, Apple Devices, and the Microsoft .NET Framework are required.
 
-The launcher integrates the two unmodified receiver programs. USB automation targets the native controls in the pinned USB Mirror version. To copy the launcher, binaries, documentation and pinned USB Mirror source beside an existing UxPlay installation, build from a recursive clone, then run **Install-ProjectCopy.ps1** from that checkout in an administrator PowerShell. Its destination is the new **WiredCast** subfolder of the installation.
+The application, USB driver helper, AirPlay host, GStreamer plugins, and third-party notices live under **%ProgramFiles%\WiredCast\0.2.0**. The Start menu shortcut points there. Build downloads and capture logs live under **%LOCALAPPDATA%\WiredCast**. Display settings are per user under **HKCU\Software\WiredCast**. The source checkout contains WiredCast code and setup scripts. The release includes the compiled AirPlay host. Building the same host from source requires Visual Studio C++ Build Tools with C++20 support. Run **Build.ps1** for a local build or **Install.cmd** for a machine installation.
 
-## Connections
+## Connect
 
-| Mode | Required path | How to verify |
-| --- | --- | --- |
-| AirPlay | Both devices can reach each other and discover Bonjour services on the LAN | Select the receiver on the iPad and look for moving video in the UxPlay window. |
-| Direct USB capture | Apple device support, trusted USB data connection, loaded capture filter | Look for advancing frames in USB Mirror Preview with iPad Wi-Fi off. |
-| Internet on iPad over Ethernet | A working network interface on the iPad, such as its own USB-C Ethernet adapter connected to the switch | Disable iPad Wi-Fi and cellular, then load a fresh site on the iPad. |
+- **USB-C capture.** Connect and unlock a trusted iPad. Enable **USB capture**. When exactly one device is available, WiredCast selects it automatically. Use the device picker when several devices are attached. On first use open **Driver setup** to install the device-specific capture filter, then unplug and reconnect the iPad.
+- **AirPlay on Ethernet or Wi-Fi.** Join the same local network and choose **WiredCast** in the iPad’s Control Center under **Screen Mirroring**. Windows Firewall allows the installed receiver on the local subnet.
+- **Internet and mirroring over one USB cable.** On the tested iPad Air M3, choose **USB mode → Share PC internet over USB**. Approve elevation and follow the reconnect prompt. Windows shares its preferred Ethernet or Wi-Fi uplink over the iPad’s USB Ethernet adapter. Use the **AirPlay** tab and iPad Screen Mirroring while sharing. To switch back, choose **USB mode → Return to direct USB capture** and reconnect when prompted. Switching modes interrupts the current stream.
 
-USB capture carries video and audio using Apple's USB capture interface. It does not configure IP routing. A Thunderbolt connector alone does not establish an IP network adapter between the iPad and Windows. Windows can briefly enumerate Apple Ethernet or NCM functions while the device switches USB configurations. A device entry alone does not establish a route for iPad internet traffic. WiredCast leaves Windows Internet Connection Sharing and network bridge settings alone. Apple's Personal Hotspot shares cellular service in the iPad-to-PC direction. [Apple Personal Hotspot](https://support.apple.com/en-gb/111785) · [Apple USB-C Ethernet adapters](https://support.apple.com/en-gb/108894)
+The network header reports the USB sharing configuration and iPad peer address first, followed by the laptop’s Ethernet and Wi-Fi LAN addresses. The default route identifies Windows’ preferred uplink. A lease confirms local addressing. To verify internet access from the iPad, turn off Wi-Fi and cellular and open a fresh site in Safari.
 
-## Verify a build
+USB networking is experimental and limited to the tested Apple USB product ID 12AB. Setup uses the installed device-specific USB filter, Windows CDC-NCM driver and Internet Connection Sharing. It saves the affected device settings for restoration. A different existing ICS configuration is preserved. Switch back to direct capture before uninstalling if you enabled USB networking. A USB capture session and USB networking use different device configurations.
 
-Run `python Test-Receivers.py` on Windows with Python 3, Bonjour's `dns-sd.exe`, both receivers running and the iPad unlocked and streaming. It resolves AirPlay advertisements on gateway-connected Ethernet interfaces, checks that the port belongs to UxPlay, sends an RTSP OPTIONS request, and watches for two new, increasing preview render counts. Exit code zero requires both checks to pass. The Ethernet check originates on Windows. Use an iPad on the actual LAN to test switch discovery and remote video. The test reads the local capture log without sending its contents elsewhere.
+## Advanced settings
 
-If USB Mirror sees the iPad but video stalls, look in `%LOCALAPPDATA%\USBMirror\Logs\capture.log`. A successful interface claim followed by a bulk-read timeout or “no PING” means the handshake stopped before any video arrived. Unlock the iPad, reconnect with a known-working data cable or port and use **Connect USB** to retry. If a filter was just installed, unplugging and reconnecting loads it into the active device stack.
+Click **Advanced…** to choose AirPlay resolution, frame rate, video/audio synchronization and extra UxPlay arguments. The FPS setting also controls the USB preview cap. Applying settings restarts the receivers. Supported extra arguments include overscan, BT.709, software decoding, audio latency and window/session behavior. WiredCast owns video/audio routing to its embedded previews.
 
-## Windows and iPad validation
+## Diagnostics
 
-The installed launcher started a live USB session with an iPad Air 11-inch (M3) on iPadOS 26.6.1. The decoder delivered at least 720 frames of 2360 × 1640 video. Earlier attempts on the Thunderbolt connection and a second USB port failed during the QuickTime handshake despite successful device detection. Restarting and unlocking the iPad, then retrying on the previously working USB port, restored video. The Thunderbolt-specific path was not retested after that restart.
+**%LOCALAPPDATA%\WiredCast\Logs\capture.log** records device discovery, USB handshake, AirPlay startup, and frame counters. Run **Test-Receivers.py** with a live source, Python 3 and Bonjour's dns-sd.exe for discovery, RTSP and video checks. An empty preview in USB network mode should be tested through iPad Screen Mirroring. In direct capture mode, unlock the iPad and use **Retry** after a handshake failure.
 
-While USB capture was running, the host found the AirPlay advertisement and received an RTSP 200 response at both Ethernet addresses. The combined-launcher test exercised the receiver from Windows. An earlier standalone UxPlay test had also established an active wired iPad session.
+## References
 
-During capture, Windows reported Code 10 for Apple Mobile Device Ethernet and Code 28 for NCM Data. The Apple Ethernet interface had no usable IP configuration. Internet sharing from Windows to the iPad over this cable did not pass. The test did not change firewall, bridge or internet-sharing settings.
-
-## Source
-
-**WiredCast.cs** contains the launcher. **Build.ps1** builds the Windows executable and prepares the pinned USB receiver. The **upstream/USBMirror** Git submodule references the upstream source and its license. Install UxPlay from the distributor linked above.
+- [UxPlay](https://github.com/FDH2/UxPlay) provides the AirPlay receiver.
+- [uxplay-windows](https://github.com/leapbtw/uxplay-windows) provides the supplemental playback, autodetect, level and volume plugins from its pinned Windows release.
+- [USB Mirror v0.4.1](https://github.com/elghifari/USBMirror/tree/v0.4.1) provides the direct USB capture runtime and device driver utility.
+- [iPhoneMirror v1.8.3](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.3) provides the matching AirPlay host protocol, host source and UxPlay runtime. Build-Host.ps1 reproduces the WiredCast customizations using hash-verified upstream source.
+- [Windows USB reverse-tethering experiment](https://github.com/0xaander/iphone-usb-reverse-tethering-windows) and [Microsoft's USB composite interface enumeration documentation](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/support-for-interface-collections) informed the separate USB networking mode.

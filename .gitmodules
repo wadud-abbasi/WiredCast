@@ -1,3 +1,0 @@
-[submodule "upstream/USBMirror"]
-	path = upstream/USBMirror
-	url = https://github.com/elghifari/USBMirror.git

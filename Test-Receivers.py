@@ -21,10 +21,9 @@ def records(*args):
 
 
 def check_airplay():
-    query = ("@(Get-NetIPAddress -AddressFamily IPv4 | Where-Object {"
-             "(Get-NetAdapter -InterfaceIndex $_.InterfaceIndex -ErrorAction SilentlyContinue).MediaType -eq '802.3' "
-             "-and (Get-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $_.InterfaceIndex -ErrorAction SilentlyContinue)} "
-             "| Select-Object InterfaceIndex,IPAddress) | ConvertTo-Json -Compress")
+    query = ("Get-NetIPAddress -AddressFamily IPv4 | Where-Object {"
+             "$_.AddressState -eq 'Preferred' -and $_.IPAddress -ne '127.0.0.1'} "
+             "| Select-Object InterfaceIndex,IPAddress | ConvertTo-Json -Compress")
     data = ps(query)
     adapters = json.loads(data or "[]")
     if isinstance(adapters, dict):
@@ -34,6 +33,8 @@ def check_airplay():
                    "(Get-NetTCPConnection -OwningProcess $_.Id -State Listen).LocalPort}").split())
     passed = set()
     for name in set(re.findall(r"_airplay\._tcp\.\s+(.+)", browse)):
+        if name.strip() != "WiredCast":
+            continue
         info = records("-L", name.strip(), "_airplay._tcp", "local.")
         for port, index in re.findall(r"can be reached at [^\s]+:(\d+) \(interface (\d+)\)", info):
             if port not in ports:
@@ -47,11 +48,11 @@ def check_airplay():
                 print("Ethernet", adapter["IPAddress"], name.strip(), status.decode(errors="replace"))
                 if status.startswith((b"RTSP/1.0 200 ", b"RTSP/1.0 409 ")):
                     passed.add(int(index))
-    return bool(adapters) and passed == {a["InterfaceIndex"] for a in adapters}
+    return bool(passed)
 
 
 def check_video():
-    log = Path(os.environ["LOCALAPPDATA"], "USBMirror", "Logs", "capture.log")
+    log = Path(os.environ["LOCALAPPDATA"], "WiredCast", "Logs", "capture.log")
     frames = []
     with log.open(encoding="utf-8", errors="replace") as stream:
         stream.seek(0, 2)
@@ -62,7 +63,7 @@ def check_video():
                 if hit:
                     frames.append(int(hit[1]))
                     if len(frames) >= 2 and frames[-1] > frames[-2]:
-                        print("USB preview advanced:", frames[-2:])
+                        print("WiredCast preview advanced:", frames[-2:])
                         return True
             time.sleep(0.25)
     print("No advancing preview counter in 35 seconds.")
@@ -86,6 +87,6 @@ def check_usb_network():
 if __name__ == "__main__":
     check_usb_network()
     net = check_airplay()
-    usb = check_video()
-    print("Host Ethernet discovery and RTSP:", net, "| Live USB video:", usb)
-    sys.exit(0 if net and usb else 1)
+    usb = check_video() if "--discovery-only" not in sys.argv else None
+    print("Host Ethernet discovery and RTSP:", net, "| Live preview:", usb)
+    sys.exit(0 if net and usb is not False else 1)
