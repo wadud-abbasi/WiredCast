@@ -11,19 +11,29 @@ using System.Web.Script.Serialization;
 
 internal sealed class NetworkStatus {
     [DllImport("iphlpapi.dll")] static extern int GetBestInterface(uint dest,out uint index);
-    public bool UsbLink;
+    public bool UsbLink, Attached, SharingConfigured, HasUplink, Known;
+    public uint DiscoveryIndex;
     public bool IpadDisabled;
+    public string Driver="No supported iPad USB parent detected";
+    public string Signature="";
     public string Text;
     static string Type(NetworkInterface n){return n.NetworkInterfaceType==NetworkInterfaceType.Wireless80211?"Wi-Fi":"Ethernet";}
-    static Dictionary<string,string> Sharing(){
+    static Dictionary<string,string> Sharing(string folder,string file){
         try{
-            string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"WiredCast","sharing.json");
+            string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),folder,file);
             return new JavaScriptSerializer().Deserialize<Dictionary<string,string>>(File.ReadAllText(path));
         } catch {return null;}
     }
+    static bool SameId(string left,string right){return String.Equals(left.Trim('{','}'),right.Trim('{','}'),StringComparison.OrdinalIgnoreCase);}
+    static string Addresses(NetworkInterface n){
+        var all=n.GetIPProperties().UnicastAddresses.Select(a=>a.Address).ToArray();
+        return String.Join(" / ",new[]{AddressFamily.InterNetwork,AddressFamily.InterNetworkV6}.Select(f=>{
+            var items=all.Where(a=>a.AddressFamily==f).Select(a=>a.ToString()).ToArray();
+            return (f==AddressFamily.InterNetwork?"IPv4 ":"IPv6 ")+(items.Length==0?"Unknown":String.Join(", ",items));}));
+    }
     public static NetworkStatus Read(){
         var result=new NetworkStatus();
-        var local=new List<string>();
+        var local=new List<string>();var routes=new List<string>();
         try {
             int usbIndex=-1;
             using(var s=new ManagementObjectSearcher("SELECT InterfaceIndex,PNPDeviceID FROM Win32_NetworkAdapter WHERE NetEnabled=True"))
@@ -32,42 +42,57 @@ internal sealed class NetworkStatus {
                 if(id.StartsWith(@"USB\VID_05AC")&&id.Contains(@"&CDC_0D&MI_02\"))usbIndex=Convert.ToInt32(row["InterfaceIndex"]);
                 row.Dispose();
             }
+            using(var s=new ManagementObjectSearcher(@"SELECT PNPDeviceID,ConfigManagerErrorCode FROM Win32_PnPEntity WHERE Present=True AND PNPDeviceID LIKE 'USB\\VID_05AC%'"))
+            using(var rows=s.Get())foreach(ManagementObject row in rows){
+                string id=Convert.ToString(row["PNPDeviceID"]);
+                if(!id.StartsWith(@"USB\VID_05AC&PID_12AB\",StringComparison.OrdinalIgnoreCase))continue;
+                result.Attached=true;
+                int code=Convert.ToInt32(row["ConfigManagerErrorCode"]);
+                result.IpadDisabled=code==22;
+                result.Driver=code==0?"iPad USB composite driver ready":"iPad USB driver Code "+code+(code==22?" (disabled)":"");
+            }
             uint best;GetBestInterface(0x01010101,out best);
-            NetworkInterface client=null,source=null;string clientAddress="";
-            foreach(var n in NetworkInterface.GetAllNetworkInterfaces().Where(a=>a.OperationalStatus==OperationalStatus.Up)){
-                var ip=n.GetIPProperties();var v4=ip.GetIPv4Properties();if(v4==null)continue;
-                var addresses=ip.UnicastAddresses.Where(x=>x.Address.AddressFamily==AddressFamily.InterNetwork).Select(x=>x.Address.ToString()).ToArray();
-                if(v4.Index==usbIndex){client=n;clientAddress=String.Join(", ",addresses);continue;}
-                if(v4.Index==best)source=n;
-                if(ip.GatewayAddresses.Count>0 && addresses.Length>0 && (n.NetworkInterfaceType==NetworkInterfaceType.Ethernet || n.NetworkInterfaceType==NetworkInterfaceType.Wireless80211))
-                    local.Add(Type(n)+" · "+n.Name+" · "+String.Join(", ",addresses)+(v4.Index==best?" (default route)":""));
+            NetworkInterface client=null;var adapters=NetworkInterface.GetAllNetworkInterfaces();
+            foreach(var n in adapters.Where(a=>a.OperationalStatus==OperationalStatus.Up)){
+                var ip=n.GetIPProperties();
+                var v4=n.Supports(NetworkInterfaceComponent.IPv4)?ip.GetIPv4Properties():null;
+                var index=v4==null?-1:v4.Index;
+                if(index>=0 && index==usbIndex){client=n;continue;}
+                if(ip.GatewayAddresses.Count>0 && (n.NetworkInterfaceType==NetworkInterfaceType.Ethernet || n.NetworkInterfaceType==NetworkInterfaceType.Wireless80211))
+                {
+                    routes.Add(n.Id+" "+Addresses(n));
+                    local.Add(Type(n)+" · "+n.Name+" · "+Addresses(n)+" · "+(n.Speed/1000000)+" Mbps"+(index==best?" (default)":""));
+                }
             }
             result.UsbLink=client!=null;
-            string label="PC internet over USB: no iPad network link detected";
-            if(!result.UsbLink){
-                using(var s=new ManagementObjectSearcher("SELECT PNPDeviceID FROM Win32_PnPEntity WHERE Present=True AND ConfigManagerErrorCode=22"))
-                using(var rows=s.Get())foreach(ManagementObject row in rows){
-                    var id=Convert.ToString(row["PNPDeviceID"]);
-                    if(id.StartsWith(@"USB\VID_05AC&PID_12AB\",StringComparison.OrdinalIgnoreCase))result.IpadDisabled=true;
-                    row.Dispose();
-                }
-                if(result.IpadDisabled)label="PC internet over USB: iPad USB device disabled in Windows (Code 22)";
-            }
+            result.DiscoveryIndex=client!=null?(uint)usbIndex:best;
+            string label="No iPad network link detected";
             if(client!=null){
-                var config=Sharing();
-                bool shared=config!=null && config.ContainsKey("PrivateId") && String.Equals(client.Id.Trim('{','}'),config["PrivateId"].Trim('{','}'),StringComparison.OrdinalIgnoreCase)
-                    && clientAddress.Split(',').Any(a=>a.Trim()=="192.168.137.1");
-                string peer=null;
-                using(var s=new ManagementObjectSearcher(@"root\StandardCimv2","SELECT IPAddress,State,LinkLayerAddress FROM MSFT_NetNeighbor WHERE InterfaceIndex="+usbIndex+" AND AddressFamily=2"))
+                var nat=Sharing("WiredCast-Network","winnat.json");
+                string natId;
+                bool usingNat=nat!=null && nat.TryGetValue("PrivateId",out natId) && SameId(client.Id,natId);
+                var config=usingNat?nat:Sharing("WiredCast","sharing.json");
+                string privateId,publicId;
+                NetworkInterface upstream=null;
+                if(config!=null && config.TryGetValue("PrivateId",out privateId) && SameId(client.Id,privateId) && config.TryGetValue("PublicId",out publicId))
+                    upstream=adapters.FirstOrDefault(n=>SameId(n.Id,publicId) && n.OperationalStatus==OperationalStatus.Up);
+                result.SharingConfigured=upstream!=null && client.GetIPProperties().UnicastAddresses.Any(a=>a.Address.AddressFamily==AddressFamily.InterNetwork && !a.Address.ToString().StartsWith("169.254."));
+                label=upstream==null?"USB network detected; sharing unconfirmed":(usingNat?"WinNAT on ":"ICS configured on ")+Type(upstream)+" ("+upstream.Name+")";
+                label+=" · USB host "+Addresses(client)+" · "+(client.Speed/1000000)+" Mbps";
+                var peers=new List<string>();
+                using(var s=new ManagementObjectSearcher(@"root\StandardCimv2","SELECT IPAddress,State,LinkLayerAddress FROM MSFT_NetNeighbor WHERE InterfaceIndex="+usbIndex))
                 using(var rows=s.Get())foreach(ManagementObject row in rows){
-                    string ip=Convert.ToString(row["IPAddress"]);int st=Convert.ToInt32(row["State"]);
-                    if(ip.StartsWith("192.168.137.")&&ip!="192.168.137.1"&&ip!="192.168.137.255"&&st>=2&&!String.IsNullOrWhiteSpace(Convert.ToString(row["LinkLayerAddress"])))peer=ip;
-                    row.Dispose();
+                    IPAddress address;var state=Convert.ToInt32(row["State"]);
+                    if(state<2||state>5||!IPAddress.TryParse(Convert.ToString(row["IPAddress"]),out address)||String.IsNullOrWhiteSpace(Convert.ToString(row["LinkLayerAddress"])))continue;
+                    if(address.IsIPv6Multicast || address.Equals(IPAddress.Broadcast)||address.ToString().EndsWith(".255"))continue;
+                    peers.Add(address.ToString());
                 }
-                label=shared ? "PC internet over USB: "+config["Upstream"]+" shared · "+(peer==null?"waiting for iPad address":"iPad "+peer) :
-                    "PC internet over USB: USB network detected · sharing unconfirmed";
+                label+=" · iPad peer (inferred): "+(peers.Count==0?"Unknown":String.Join(", ",peers));
             }
-            result.Text=label+Environment.NewLine+"Laptop LAN: "+(local.Count>0?String.Join("    |    ",local):"no Ethernet or Wi-Fi gateway detected");
+            result.Known=true;result.HasUplink=local.Count>0;
+            result.Signature=best+"|"+usbIndex+"|"+String.Join("|",routes.OrderBy(x=>x));
+            result.Text="PC internet over USB: "+label+Environment.NewLine+"Laptop LAN: "+(local.Count>0?String.Join("    |    ",local):"no Ethernet or Wi-Fi gateway detected")+
+                Environment.NewLine+"USB: "+result.Driver+" · iPad internet access: Not verified";
         } catch(Exception e){result.Text="PC internet over USB: status unavailable"+Environment.NewLine+"Laptop LAN: "+(local.Count>0?String.Join(", ",local):e.Message);}
         return result;
     }

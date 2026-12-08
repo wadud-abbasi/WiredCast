@@ -22,6 +22,8 @@ auto option = [](const wchar_t *key, std::wstring fallback) {
 $src=$src.Replace($old,$new).Replace('L" -fps " + std::to_wstring(fps)','L" -fps " + rate').Replace('L" -vsync no -nofreeze -nohold";','L" -vsync " + option(L"WIREDCAST_VSYNC",L"no") + L" -nofreeze -nohold " + option(L"WIREDCAST_EXTRA",L"");')
 $src=[regex]::Replace($src,'const auto name = configured_name \+ L"-UxPlay-" \+\s*std::to_wstring\(GetCurrentProcessId\(\)\);','const auto name = configured_name;')
 $src=$src.Replace('quote_argument(decoder)', 'quote_argument(option(L"WIREDCAST_AIRPLAY_DECODER",decoder))')
+$src=$src.Replace('L" -m " + device_id','L" -m " + option(L"WIREDCAST_DEVICE_ID",device_id)')
+$src=$src.Replace('SetEnvironmentVariableW(L"GST_REGISTRY", (root / L"gst-registry.bin").c_str());','// WiredCast sets a per-user GStreamer cache before starting the receiver.')
 [IO.File]::WriteAllText("$dir\WiredCastHost.cpp",$src)
 $vs=& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if(!$vs){throw 'Building the AirPlay host from source requires Visual C++ Build Tools. The release ZIP includes the compiled host.'}

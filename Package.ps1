@@ -1,0 +1,39 @@
+param([string]$Output=(Join-Path $env:LOCALAPPDATA 'WiredCast\Releases'),[string]$AirPlayHost=(Join-Path $PSScriptRoot 'WiredCast.AirPlayHost.exe'))
+$ErrorActionPreference='Stop'
+$work=Join-Path $Output ('0.3.0-'+[guid]::NewGuid().ToString('N'))
+$package=Join-Path $work 'WiredCast'
+$runtime=Join-Path $work 'runtime'
+New-Item -ItemType Directory -Force $package | Out-Null
+& "$PSScriptRoot\Build.ps1" -Output $runtime -AirPlayHost $AirPlayHost
+$hostBinary=Join-Path $runtime 'AirPlay\iPhoneMirror.UxPlayHost.exe'
+if((Get-FileHash $hostBinary).Hash -ne (Get-Content "$PSScriptRoot\Host.sha256").Trim()){
+    throw 'Freshly built host differs from the reviewed Host.sha256.'
+}
+$files=git -C $PSScriptRoot ls-files
+if($LASTEXITCODE){throw 'Could not enumerate package sources.'}
+foreach($file in $files){
+    if($file.StartsWith('.')){continue}
+    $target=Join-Path $package $file
+    [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target)) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $target
+}
+Copy-Item -LiteralPath $hostBinary -Destination "$package\WiredCast.AirPlayHost.exe"
+$hashes=@{}
+foreach($name in 'WiredCast.exe','WiredCast.UsbMode.exe','WiredCast.UsbDhcp.exe'){
+    Copy-Item -LiteralPath (Join-Path $runtime $name) -Destination $package
+    $hashes[$name]=(Get-FileHash (Join-Path $runtime $name)).Hash
+}
+$hashes | ConvertTo-Json | Set-Content -Encoding ascii "$package\WiredCast.sha256"
+$hostSource=Join-Path $env:LOCALAPPDATA 'WiredCast\Packages\host-source'
+$corresponding=New-Item -ItemType Directory "$package\AirPlayHost-source"
+foreach($name in 'UxPlayHost.cpp','WiredCastHost.cpp','IpcProtocol.h'){Copy-Item -LiteralPath (Join-Path $hostSource $name) -Destination $corresponding.FullName}
+Copy-Item -LiteralPath "$runtime\LICENSE","$runtime\SOURCE.md" -Destination $corresponding.FullName
+$zip=Join-Path $work 'WiredCast-0.3.0-win-x64.zip'
+Compress-Archive -LiteralPath $package -DestinationPath $zip
+$exe=Join-Path $work 'WiredCast-Setup-0.3.0-x64.exe'
+$compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+& $compiler /nologo /target:winexe /platform:x64 /optimize+ /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll "/resource:$zip,WiredCast.Setup.zip" "/out:$exe" "$PSScriptRoot\Setup.cs"
+if($LASTEXITCODE){throw 'Installer compilation failed.'}
+$check=Start-Process $exe -ArgumentList '--verify' -Wait -PassThru -WindowStyle Hidden
+if($check.ExitCode){throw 'Embedded installer payload validation failed.'}
+Get-FileHash $zip,$exe | Format-List Hash,Path

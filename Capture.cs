@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 
@@ -55,7 +56,7 @@ internal static class NativeCapture
     [DllImport(Dll)] internal static extern int im_session_stop(ulong session);
     [DllImport(Dll)] internal static extern void im_session_destroy(ulong session);
 
-    internal static Device[] Devices(bool lan)
+    internal static Device[] Devices(bool lan,bool metadata)
     {
         int stride = Marshal.SizeOf(typeof(Device));
         uint capacity = 8;
@@ -63,7 +64,7 @@ internal static class NativeCapture
             IntPtr buffer = Marshal.AllocHGlobal(checked((int)capacity * stride));
             try {
                 uint count = capacity;
-                int code = lan ? im_refresh_wireless_devices(buffer,ref count) : im_refresh_devices_ex(buffer,ref count,0);
+                int code = lan ? im_refresh_wireless_devices(buffer,ref count) : im_refresh_devices_ex(buffer,ref count,metadata?1:0);
                 if (code == -3 && count > capacity && count <= 128) { capacity=count; continue; }
                 if (code != 0 || count > capacity) return null;
                 var result = new Device[count];
@@ -83,13 +84,24 @@ internal sealed class Receiver : IDisposable
     ulong session;
     Mutex lease;
     string attempted;
+    readonly RetryWindow retry=new RetryWindow();
+    double progress,started,metadataDue;
+    ulong frames;
+    public bool Automatic=true;
+    public uint Projection, Color;
+    public string DeviceLabel="Unknown";
+    internal static NativeCapture.Device[] Unique(NativeCapture.Device[] devices,bool wireless){
+        return devices.Where(d=>!String.IsNullOrWhiteSpace(d.id)&&(wireless||d.usb!=0))
+            .GroupBy(d=>d.id.Trim(),StringComparer.OrdinalIgnoreCase)
+            .Select(g=>g.OrderByDescending(d=>d.accessible).ThenByDescending(d=>d.paired).First()).ToArray();
+    }
     public string Message { get; private set; }
     public bool Active { get; private set; }
     public uint Fps=60;
     public uint Decoder;
     public int Volume=100;
     public Receiver(bool lan, IntPtr surface) { this.lan=lan; this.surface=surface; }
-    public void Reset() { Stop(); attempted=null; }
+    public void Reset() { Stop(); attempted=null; retry.Reset();metadataDue=0;DeviceLabel="Unknown"; }
     void Stop()
     {
         try { if(session!=0) { try {NativeCapture.im_session_stop(session);} finally {NativeCapture.im_session_destroy(session);session=0;} } }
@@ -102,26 +114,42 @@ internal sealed class Receiver : IDisposable
             if(Choices.Length!=0)Choices=new NativeCapture.Device[0];
             Message="USB capture paused"; return;
         }
+        var now=RetryWindow.Now;
         if(session!=0){
             var state=new NativeCapture.Status {size=(uint)Marshal.SizeOf(typeof(NativeCapture.Status))};
             if(NativeCapture.im_session_get_status(session,ref state)!=0){Stop();Message="Cannot read capture state. Select Retry.";return;}
-            Active=state.state==4;
-            if(state.state>=6){Stop(); Message=String.IsNullOrWhiteSpace(state.message)?"Session ended. Select Retry.":state.message;return;}
-            Message=Active ? String.Format("{0} × {1}   ·   {2:N0} frames",state.width,state.height,state.frames) : "Connecting to the device…";
+            Active=state.state==4 && state.frames>0;
+            if(state.frames!=frames){
+                frames=state.frames;progress=now;
+                if(now-started>=60)retry.Reset();
+            }
+            if(now-progress>=60){
+                if(Automatic){Stop();Message="No new frames for 60 s. Reconnecting.";return;}
+                Message="No new frames for 60 s. Select Retry.";return;
+            }
+            if(state.state>=6){Stop(); Message=String.IsNullOrWhiteSpace(state.message)?"Session ended. Select Retry.":state.message+" (stage "+state.stage+", error "+state.error+")";return;}
+            Message=Active ? String.Format("{0} × {1} · {2:N0} frames · {3:N1} fps · {4:N1} ms",state.width,state.height,state.frames,state.fps,state.latency) : "Connecting to the device…";
             return;
         }
-        var devices=NativeCapture.Devices(lan);
-        if(devices==null) return;
-        var available=Array.FindAll(devices,d=>!String.IsNullOrEmpty(d.id) && (lan || d.usb!=0));
+        bool metadata=!lan && now>=metadataDue;
+        var devices=NativeCapture.Devices(lan,metadata);
+        if(metadata)metadataDue=now+30;
+        if(devices==null){Message="Device discovery failed. Checking again.";return;}
+        var available=Unique(devices,lan);
         Choices=available;
-        if(available.Length==0){attempted=null;Message=lan?"Choose WiredCast in Screen Mirroring":"Connect and unlock your iPad";return;}
+        if(available.Length==0){attempted=null;retry.Reset();DeviceLabel="Unknown";Message=lan?"Waiting for iPad Screen Mirroring":"Connect and unlock your iPad";return;}
         var selected=Array.Find(available,d=>d.id==preferred);
         if(selected.id==null){
             if(available.Length!=1){Message="Choose a device";return;}
             selected=available[0];
         }
-        if(selected.id==attempted) return;
-        attempted=selected.id;
+        if(!String.Equals(selected.id,attempted,StringComparison.OrdinalIgnoreCase)){retry.Reset();attempted=selected.id;}
+        DeviceLabel=String.IsNullOrWhiteSpace(selected.name)?"Apple device":selected.name;
+        if(!String.IsNullOrWhiteSpace(selected.product))DeviceLabel+=" ("+selected.product+")";
+        if(!retry.Due(now,Automatic))return;
+        retry.Started(now);progress=started=now;frames=0;
+        if(retry.Attempts>1)ConnectionLog.Write((lan?"AirPlay":"USB")+" session retry "+(retry.Attempts-1)+" of 3");
+
         if(!lan){
             var mutex=new Mutex(false,@"Global\USBMirror.UsbExclusive");
             bool owned;
@@ -133,12 +161,13 @@ internal sealed class Receiver : IDisposable
                 Stop();Message="USB capture filter unavailable. Open Driver setup, then reconnect.";return;
             }
         }
-        var opts=new NativeCapture.Options {size=(uint)Marshal.SizeOf(typeof(NativeCapture.Options)),version=18,fps=Fps,audio=Volume>0?1:0,volume=Volume/100f,decoder=lan?0:Decoder};
+        var opts=new NativeCapture.Options {size=(uint)Marshal.SizeOf(typeof(NativeCapture.Options)),version=18,fps=Fps,audio=Volume>0?1:0,volume=Volume/100f,decoder=lan?0:Decoder,mode=lan?0:Projection,color=Color};
         int rc=lan ? NativeCapture.im_wireless_session_create(selected.id,ref opts,out session) : NativeCapture.im_session_create(selected.id,ref opts,out session);
         if(rc==0 && session!=0) rc=NativeCapture.im_session_attach_preview(session,surface);
         if(rc!=0 || session==0){Stop();Message="Could not open preview ("+rc+"). Select Retry.";return;}
         Message="Starting preview…";
     }
+    public int Retries {get{return Math.Max(0,retry.Attempts-1);}}
     public NativeCapture.Device[] Choices=new NativeCapture.Device[0];
     public void Dispose(){Stop();}
 }

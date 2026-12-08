@@ -1,4 +1,5 @@
 """Check the live Windows receivers. Run while the iPad screen is awake."""
+import argparse
 import json
 import os
 from pathlib import Path
@@ -20,7 +21,7 @@ def records(*args):
         return (exc.stdout or b"").decode(errors="replace")
 
 
-def check_airplay():
+def check_airplay(receiver, interface):
     query = ("Get-NetIPAddress -AddressFamily IPv4 | Where-Object {"
              "$_.AddressState -eq 'Preferred' -and $_.IPAddress -ne '127.0.0.1'} "
             "| Select-Object InterfaceIndex,InterfaceAlias,IPAddress | ConvertTo-Json -Compress")
@@ -33,14 +34,14 @@ def check_airplay():
                    "(Get-NetTCPConnection -OwningProcess $_.Id -State Listen).LocalPort}").split())
     passed = set()
     for name in set(re.findall(r"_airplay\._tcp\.\s+(.+)", browse)):
-        if name.strip() != "WiredCast":
+        if name.strip() != receiver:
             continue
         info = records("-L", name.strip(), "_airplay._tcp", "local.")
         for port, index in re.findall(r"can be reached at [^\s]+:(\d+) \(interface (\d+)\)", info):
             if port not in ports:
                 continue
             for adapter in adapters:
-                if adapter["InterfaceIndex"] != int(index):
+                if adapter["InterfaceIndex"] != int(index) or (interface and adapter["InterfaceAlias"] != interface):
                     continue
                 try:
                     with socket.create_connection((adapter["IPAddress"], int(port)), timeout=3) as connection:
@@ -89,8 +90,13 @@ def check_usb_network():
 
 
 if __name__ == "__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--interface", help="Require discovery and RTSP on this Windows interface alias")
+    parser.add_argument("--name", default="WiredCast")
+    parser.add_argument("--discovery-only", action="store_true")
+    args=parser.parse_args()
     check_usb_network()
-    net = check_airplay()
-    usb = check_video() if "--discovery-only" not in sys.argv else None
+    net = check_airplay(args.name, args.interface)
+    usb = check_video() if not args.discovery_only else None
     print("Host discovery and RTSP:", net, "| Live preview:", usb)
     sys.exit(0 if net and usb is not False else 1)

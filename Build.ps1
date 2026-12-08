@@ -1,4 +1,4 @@
-param([string]$Output = (Join-Path $env:LOCALAPPDATA 'WiredCast\Build\0.2.1'))
+param([string]$Output = (Join-Path $env:LOCALAPPDATA 'WiredCast\Build\0.3.0'),[switch]$UseReleaseBinaries,[string]$AirPlayHost=(Join-Path $PSScriptRoot "WiredCast.AirPlayHost.exe"))
 $ErrorActionPreference='Stop'
 New-Item -ItemType Directory -Force $Output | Out-Null
 $cache=Join-Path $env:LOCALAPPDATA 'WiredCast\Packages'
@@ -58,14 +58,24 @@ if($LASTEXITCODE){throw 'Could not extract the AirPlay Direct3D plugin.'}
 $archive=Get-Package $gstLibs "$gstBase/$gstLibs" 'FC5E30399874633CD235DC9198883EE92F25738D38EA5931740AFD2BE3306271'
 & tar.exe -xf $archive -C "$Output\AirPlay" --strip-components 1 'ucrt64/bin/libgstd3d11-1.0-0.dll' 'ucrt64/bin/libgstd3dshader-1.0-0.dll' 'ucrt64/bin/libgstdxva-1.0-0.dll' 'ucrt64/bin/libgstcodecs-1.0-0.dll'
 if($LASTEXITCODE){throw 'Could not extract the AirPlay Direct3D dependencies.'}
-if(Test-Path "$PSScriptRoot\WiredCast.AirPlayHost.exe"){
-    if((Get-FileHash "$PSScriptRoot\WiredCast.AirPlayHost.exe").Hash -ne (Get-Content "$PSScriptRoot\Host.sha256").Trim()){throw 'Unexpected AirPlay host digest'}
-    Copy-Item "$PSScriptRoot\WiredCast.AirPlayHost.exe" $hostFile -Force
+if(Test-Path -LiteralPath $AirPlayHost){
+    if((Get-FileHash -LiteralPath $AirPlayHost).Hash -ne (Get-Content "$PSScriptRoot\Host.sha256").Trim()){throw 'Unexpected AirPlay host digest'}
+    Copy-Item -LiteralPath $AirPlayHost -Destination $hostFile -Force
 }else{& "$PSScriptRoot\Build-Host.ps1" -Destination $hostFile}
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-& $compiler /nologo /codepage:65001 /reference:System.Management.dll /reference:System.Web.Extensions.dll /target:winexe /platform:x64 /optimize+ "/out:$Output\WiredCast.exe" "$PSScriptRoot\WiredCast.cs" "$PSScriptRoot\Capture.cs" "$PSScriptRoot\NetworkStatus.cs" "$PSScriptRoot\Settings.cs"
+if($UseReleaseBinaries){
+    $manifest=Get-Content -LiteralPath "$PSScriptRoot\WiredCast.sha256" -Raw | ConvertFrom-Json
+    foreach($file in 'WiredCast.exe','WiredCast.UsbMode.exe','WiredCast.UsbDhcp.exe'){
+        if((Get-FileHash -LiteralPath "$PSScriptRoot\$file").Hash -ne $manifest.$file){throw "Unexpected release digest for $file"}
+        Copy-Item -LiteralPath "$PSScriptRoot\$file" -Destination $Output -Force
+    }
+}else{
+& $compiler /nologo /codepage:65001 /reference:System.Management.dll /reference:System.Web.Extensions.dll /target:winexe /platform:x64 /optimize+ "/out:$Output\WiredCast.exe" "$PSScriptRoot\WiredCast.cs" "$PSScriptRoot\Capture.cs" "$PSScriptRoot\NetworkStatus.cs" "$PSScriptRoot\Settings.cs" "$PSScriptRoot\Recovery.cs" "$PSScriptRoot\Bonjour.cs"
 if($LASTEXITCODE){throw 'Compilation failed'}
-& $compiler /nologo /codepage:65001 /target:exe /platform:x64 /optimize+ "/out:$Output\WiredCast.UsbMode.exe" "$PSScriptRoot\ModeTool.cs"
+& $compiler /nologo /codepage:65001 /target:exe /platform:x64 /optimize+ "/out:$Output\WiredCast.UsbMode.exe" "$PSScriptRoot\ModeTool.cs" "$PSScriptRoot\UsbPort.cs"
 if($LASTEXITCODE){throw 'USB mode tool compilation failed'}
-Copy-Item -LiteralPath "$PSScriptRoot\InternetMode.ps1","$PSScriptRoot\Share-Internet.ps1","$PSScriptRoot\README.md","$PSScriptRoot\Uninstall.ps1" -Destination $Output -Force
+& $compiler /nologo /codepage:65001 /target:exe /platform:x64 /optimize+ "/out:$Output\WiredCast.UsbDhcp.exe" "$PSScriptRoot\UsbDhcp.cs"
+if($LASTEXITCODE){throw 'USB DHCP helper compilation failed'}
+}
+Copy-Item -LiteralPath "$PSScriptRoot\InternetMode.ps1","$PSScriptRoot\Share-Internet.ps1","$PSScriptRoot\UsbState.ps1","$PSScriptRoot\WinNat.ps1","$PSScriptRoot\README.md","$PSScriptRoot\Architecture.md","$PSScriptRoot\Troubleshooting.md","$PSScriptRoot\Test-results.md","$PSScriptRoot\Uninstall.ps1" -Destination $Output -Force
 Write-Host "Built $Output\WiredCast.exe"

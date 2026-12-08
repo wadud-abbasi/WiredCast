@@ -17,6 +17,7 @@ internal static class ModeTool {
     [DllImport(Dll)]static extern int usb_close(IntPtr handle);
     [DllImport(Dll)]static extern int usb_control_msg(IntPtr handle,int type,int request,int value,int index,[Out]byte[] data,int size,int timeout);
     static int Main(string[] args){
+        if(args.Length>0&&(args[0]=="cycle-port"||args[0]=="check-port"))return UsbPort.Run(args);
         if(args.Length!=1 || (args[0]!="get" && args[0]!="network"))return 2;
         usb_init();usb_find_busses();usb_find_devices();
         var found=new List<IntPtr>();
@@ -29,7 +30,7 @@ internal static class ModeTool {
                 p=dev.next;
             } b=bus.next;
         }
-        if(found.Count!=1){Console.Error.WriteLine("Connect exactly one supported iPad.");return 2;}
+        if(found.Count!=1){Console.Error.WriteLine(found.Count==0?"The USB backend exposes no supported iPad. Check its Windows driver state.":"The USB backend exposes multiple matching entries. No configuration was selected.");return 2;}
         IntPtr handle=usb_open(found[0]);if(handle==IntPtr.Zero)return 3;
         try{
             byte[] data=new byte[4];if(usb_control_msg(handle,192,0x45,0,0,data,4,2000)!=4)return 4;
