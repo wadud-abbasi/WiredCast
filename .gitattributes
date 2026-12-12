@@ -1,0 +1,8 @@
+* text=auto
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.patch text eol=lf whitespace=-blank-at-eol
+*.cs text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.png binary

@@ -1,0 +1,21 @@
+{
+  "Input": 0,
+  "PreviewMode": true,
+  "Device": "",
+  "Port": "COM3",
+  "Display": "",
+  "Edge": 1,
+  "Offset": 50,
+  "Span": 85,
+  "Resistance": 12,
+  "Rate": 250,
+  "Escape": 27,
+  "Speed": 1.4,
+  "WheelStep": 12,
+  "Width": 2360,
+  "Height": 1640,
+  "Invert": false,
+  "Command": true,
+  "Reconnect": true,
+  "Startup": false
+}

@@ -1,0 +1,100 @@
+diff --git a/lib/mdnsd/mdnsd.c b/lib/mdnsd/mdnsd.c
+index 597fc4c..e6700d4 100644
+--- a/lib/mdnsd/mdnsd.c
++++ b/lib/mdnsd/mdnsd.c
+@@ -454,7 +454,11 @@ static int mdns_open_socket4(uint32_t iface_addr)
+     if (iface_addr) {
+         struct in_addr iface;
+         iface.s_addr = iface_addr;
+-        setsockopt(fd, IPPROTO_IP, IP_MULTICAST_IF, (const char *) &iface, sizeof(iface));
++        if (setsockopt(fd, IPPROTO_IP, IP_MULTICAST_IF, (const char *) &iface, sizeof(iface)) == -1 && getenv("WIREDCAST_USB_INDEX")) {
++            int error = SOCKET_GET_ERROR();
++            CLOSESOCKET(fd);
++            return -error;
++        }
+     }
+ 
+     memset(&addr, 0, sizeof(addr));
+@@ -474,7 +478,7 @@ static int mdns_open_socket4(uint32_t iface_addr)
+     if (setsockopt(fd, IPPROTO_IP, IP_ADD_MEMBERSHIP,
+                    (const char *) &mreq, sizeof(mreq)) == -1) {
+         int error = SOCKET_GET_ERROR();
+-        if (iface_addr) {
++        if (iface_addr && !getenv("WIREDCAST_USB_INDEX")) {
+             mreq.imr_interface.s_addr = htonl(INADDR_ANY);
+             if (setsockopt(fd, IPPROTO_IP, IP_ADD_MEMBERSHIP,
+                            (const char *) &mreq, sizeof(mreq)) == 0) {
+@@ -513,7 +517,11 @@ static int mdns_open_socket6(unsigned int scope_id)
+     setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, (const char *) &one, sizeof(one));
+     setsockopt(fd, IPPROTO_IPV6, IPV6_MULTICAST_HOPS, (const char *) &hops, sizeof(hops));
+     setsockopt(fd, IPPROTO_IPV6, IPV6_MULTICAST_LOOP, (const char *) &loop, sizeof(loop));
+-    setsockopt(fd, IPPROTO_IPV6, IPV6_MULTICAST_IF, (const char *) &scope_id, sizeof(scope_id));
++    if (setsockopt(fd, IPPROTO_IPV6, IPV6_MULTICAST_IF, (const char *) &scope_id, sizeof(scope_id)) == -1 && getenv("WIREDCAST_USB_INDEX")) {
++            int error = SOCKET_GET_ERROR();
++            CLOSESOCKET(fd);
++            return -error;
++        }
+ 
+     memset(&addr, 0, sizeof(addr));
+     addr.sin6_family = AF_INET6;
+@@ -989,8 +997,20 @@ int mdnsd_start(mdnsd_t *mdnsd)
+     int error4 = 0;
+     int error6 = 0;
+ 
+-    mdnsd->ipv4_addr = mdns_get_default_ipv4();
+-    mdns_get_default_ipv6(mdnsd->ipv6_addr, &mdnsd->ipv6_scope_id);
++    const char *scope = getenv("WIREDCAST_USB_INDEX");
++    if (scope) {
++        const char *ip4 = getenv("WIREDCAST_USB_IPV4");
++        const char *ip6 = getenv("WIREDCAST_USB_IPV6");
++        if (!ip4 || inet_pton(AF_INET, ip4, &mdnsd->ipv4_addr) != 1 || !mdnsd->ipv4_addr) {
++            MUTEX_UNLOCK(mdnsd->mutex);
++            return -1;
++        }
++        if (ip6 && inet_pton(AF_INET6, ip6, mdnsd->ipv6_addr) == 1)
++            mdnsd->ipv6_scope_id = strtoul(scope, NULL, 10);
++    } else {
++        mdnsd->ipv4_addr = mdns_get_default_ipv4();
++        mdns_get_default_ipv6(mdnsd->ipv6_addr, &mdnsd->ipv6_scope_id);
++    }
+ 
+     mdnsd->sock_fd4 = mdns_open_socket4(mdnsd->ipv4_addr);
+     if (mdnsd->sock_fd4 < 0) {
+diff --git a/lib/netutils.c b/lib/netutils.c
+index 1ac3049..1598e0b 100644
+--- a/lib/netutils.c
++++ b/lib/netutils.c
+@@ -148,6 +148,7 @@ netutils_init_socket(unsigned short *port, int use_ipv6, int use_udp)
+     }
+ #endif
+ 
++    const char *scope = getenv("WIREDCAST_USB_INDEX");
+     memset(&saddr, 0, sizeof(saddr));
+     if (use_ipv6) {
+         struct sockaddr_in6 *sin6ptr = (struct sockaddr_in6 *)&saddr;
+@@ -156,6 +157,13 @@ netutils_init_socket(unsigned short *port, int use_ipv6, int use_udp)
+         sin6ptr->sin6_family = family;
+         sin6ptr->sin6_addr = in6addr_any;
+         sin6ptr->sin6_port = htons(*port);
++        if (scope) {
++            const char *ip = getenv("WIREDCAST_USB_IPV6");
++            if (!ip || inet_pton(AF_INET6, ip, &sin6ptr->sin6_addr) != 1 ||
++                !IN6_IS_ADDR_LINKLOCAL(&sin6ptr->sin6_addr)) goto cleanup;
++            sin6ptr->sin6_scope_id = strtoul(scope, NULL, 10);
++            if (!sin6ptr->sin6_scope_id) goto cleanup;
++        }
+ 
+ #ifndef _WIN32
+         int v6only = 1;
+@@ -182,6 +190,11 @@ netutils_init_socket(unsigned short *port, int use_ipv6, int use_udp)
+         sinptr->sin_family = family;
+         sinptr->sin_addr.s_addr = INADDR_ANY;
+         sinptr->sin_port = htons(*port);
++        if (scope) {
++            const char *ip = getenv("WIREDCAST_USB_IPV4");
++            if (!ip || inet_pton(AF_INET, ip, &sinptr->sin_addr) != 1 ||
++                !sinptr->sin_addr.s_addr) goto cleanup;
++        }
+ 
+         socklen = sizeof(*sinptr);
+         ret = bind(server_fd, (struct sockaddr *)sinptr, socklen);

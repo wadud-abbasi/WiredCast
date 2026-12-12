@@ -1,0 +1,25 @@
+# Input architecture
+
+C# and .NET Framework x64 match the receiver, WinForms, native message loop and existing compiler. The two executables share sources. The console build exposes diagnostics. The tray build owns settings, input capture and a transport worker. Python runs once per Apple session to reuse pymobiledevice3's USBMux, lockdownd, userspace TCP tunnel, RSD and RemoteXPC stack. It never starts per event. Pairing records stay with Apple Devices and pymobiledevice3. No key history or packet dumps are logged.
+
+## Routing
+
+WiredCast publishes the active panel, connection mode, dimensions and advancing frame count as HWND properties. Preview.cs selects top-level windows marked with the assigned receiver number and verifies the executable beside the companion directory. This includes a detached preview even when the dashboard is minimized. Discovery runs off the hook thread. The hook verifies the foreground window and the actual panel under the pointer. The preview rectangle uses the smaller of horizontal and vertical scaling, then centers the video. The live frame aspect ratio must match the iPad within 0.06. A stationary image can stop producing frames. A move can wake that image while keyboard and buttons wait for frame advancement.
+
+Physical edge mode uses a per-monitor DPI-aware x64 process and physical rectangles from Screen.AllScreens. A signed offset and span specify the shared interval. A one-pixel outward neighbor test excludes ordinary display transitions. No display driver is installed. After connecting, input starts locally. An edge crossing enters EdgePending, then ToIPad and Remote. Returning passes through ToWindows and restores Local ownership. Recovery disarms a faulty session. Entry defers while buttons or keys are held. An outward push expires after 160 ms, the return boundary has four pixels of hysteresis, and re-entry waits 350 ms. Raw relative counts are scaled to an absolute canvas with fractional precision. The final normalized coordinates are unsigned 16-bit values. There is no device cursor readback or fabricated feedback.
+
+A dedicated STA runs WH_KEYBOARD_LL and WH_MOUSE_LL. Physical mode also registers raw desktop mouse input and handles WM_INPUT at the clip boundary. Injected events are ignored. Preview mode uses absolute screen points and lets Windows move its cursor. Physical mode clips the pointer over a nearly transparent, non-activating window, handles WM_SETCURSOR, and restores the cursor without replacing global resources. A separate guard watches the parent pipe for unexpected death and lifts only a matching one-pixel clip. The capture timer checks desktop access and worker progress.
+
+## Delivery
+
+The transport interface exchanges full-state keyboard and pointer reports with connect, health, capability, send and close operations. Reports.Apply converts an ordered key, button, wheel, motion or release command into a state snapshot. Modifiers are independent of the six normal keyboard slots. Releasing sends an empty keyboard and clears outstanding buttons at the last commanded position. Overflow replaces a saturated 256-entry queue with a neutral state and stops capture. USB, LAN and serial exchanges run on a worker. Adjacent motion samples collapse to the latest absolute endpoint. Non-motion boundaries preserve ordering. A connection that has already died cannot acknowledge any final release.
+
+The Apple helper accepts bounded hex lines over redirected anonymous pipes and returns OK for submission. It does not expose a listening TCP control port. Mouse payloads contain buttons, little-endian normalized X and Y, horizontal and vertical signed wheel units. Keyboard payloads contain a modifier bitmap, reserved byte and six usages. A separate coroutine checks lock and orientation using independent RSD channels. A fault, lost pipe or worker timeout returns ownership to Windows. Reconnection rebuilds the tunnel, checks the selected device hash and refreshes dimensions. Windows secure desktop or power transitions disarm capture. Start control again after returning to the desktop.
+
+SerialBridge is an independent UART transport. Mock performs no device I/O. The keyboard map and protocol origins are in [third-party notices](../licenses/THIRD_PARTY_LICENSES.md).
+
+## File transfers
+
+The shared FileShelf control accepts Windows file copies over the visible picture and toolbar. WiredCast sends paths to the running companion through a per-user, per-session named pipe. Each end checks the other process's executable path. The companion requires an active Apple link with clipboard sharing enabled. It validates paths and sizes again before forwarding a job to the clipboard worker. The worker can save documents through an app's file-sharing service, writes typed items to the iPad pasteboard, and can request Paste for media-only drops.
+
+In the other direction, the clipboard worker stages files locally, publishes the WiredCast origin marker and then publishes the Windows file list. The toolbar offers copies from that cache and rejects a drop back onto itself. There is no iPadOS drag session spanning the two devices.

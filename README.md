@@ -1,50 +1,115 @@
 # WiredCast for Windows
 
-WiredCast mirrors an iPad in one Windows window. USB-C and AirPlay have separate preview tabs. The USB engine runs inside WiredCast. A background UxPlay process supplies video and audio to the AirPlay tab.
+Mirror an iPad over USB-C, Ethernet or Wi-Fi. Open each preview in its own window, then use iPadKVM to work in the active picture with your Windows keyboard and mouse. The iPad continues running its own apps.
 
-## Install
+**[Download the Windows x64 installer](https://github.com/wadud-abbasi/WiredCast/releases/download/v0.4.0-rc.1/WiredCast-Setup-0.4.0-x64.exe)** · [Prerelease notes and ZIP](https://github.com/wadud-abbasi/WiredCast/releases/tag/v0.4.0-rc.1) · [Troubleshooting](docs/Troubleshooting.md)
 
-Download **WiredCast-Setup-0.3.0-x64.exe** from [Releases](https://github.com/wadud-abbasi/WiredCast/releases), close any running copy and launch setup. Approve the Windows administrator prompt, then open **WiredCast** from Start. Run the same installer to update or repair the installation. The ZIP provides the same setup through **Install.cmd**, together with the source, compiled application and tests. Use **Settings → Apps → Installed apps → WiredCast** to uninstall. The installer retrieves pinned dependencies and checks SHA-256 digests. Allow about 500 MB for the first download. The app requires Windows x64, Apple Devices and .NET Framework.
+## Install and connect
 
-The application, USB driver helper, AirPlay host, GStreamer plugins, and third-party notices live under **%ProgramFiles%\WiredCast\0.3.0**. The Start menu shortcut points there. Build downloads and capture logs live under **%LOCALAPPDATA%\WiredCast**. Display settings are per user under **HKCU\Software\WiredCast**. The source checkout contains WiredCast code and setup scripts. The release includes the compiled AirPlay host. Building the same host from source requires Visual Studio C++ Build Tools with C++20 support. Run **Build.ps1** for a local build or **Install.cmd** for a machine installation.
+1. Use a 64-bit Windows PC with .NET Framework 4.8. Install **Apple Devices** for USB trust and input. Connect to the internet for setup. The installer downloads and verifies about 500 MB of dependencies.
+2. Close WiredCast and choose **Exit** on the iPadKVM notification icon if you are updating. Run the installer and approve the Windows administrator prompt. The prerelease is unsigned. Check the release checksums before running it.
+3. Open **WiredCast** from Start. Choose a connection below. You can mirror without enabling keyboard control or Developer Mode.
+4. For AirPlay, open **Control Center** on your iPad.
+5. Tap **Screen Mirroring**.
+6. Select the exact receiver name shown in the preview.
 
-## Connect
-
-| How the iPad connects | What WiredCast does |
+| Connection | What to do |
 | --- | --- |
-| USB-C cable to a USB or Thunderbolt port | The installed app offers administrator elevation to share the laptop's Ethernet or Wi-Fi uplink with the supported iPad. Once the USB network comes up, choose **WiredCast** in iPad **Control Center → Screen Mirroring**. Video and internet use the same cable. |
-| Ethernet, Wi-Fi or a laptop hotspot with no USB cable | Choose **WiredCast** under **Screen Mirroring**. The iPad keeps its existing network connection. |
-| Direct USB capture | Choose **USB mode → Return to direct USB capture**. To make this the default, select **DirectCaptureOnly** in **Advanced → Connection and recovery → USB-C connection**. Unlock and trust the iPad. Its preview opens on the USB-C tab. |
+| Ethernet or Wi-Fi | Join the same local network as the PC. Disconnect USB for automatic LAN selection on the first receiver. Allow local Bonjour discovery. |
+| USB-C with PC internet sharing | Use a data cable, unlock the iPad, trust the PC and approve the sharing prompt. Wait for the USB network to become ready, then select WiredCast in Screen Mirroring. USB networking is experimental and currently targets Apple product ID 12AB. |
+| Direct USB capture | Open **USB mode…** and select **Return to direct USB capture**. Unlock the trusted iPad and select it if prompted. This video-only mode uses the USB capture driver and does not share PC internet. |
 
-USB networking is experimental and device-specific (Apple product ID 12AB). The app monitors it separately from direct capture. If setup fails, it attempts to restore the previous driver values and resume capture. Check the driver, frame counter and internet status independently. Host-side sharing does not prove that the iPad is using it. To check on the iPad, turn off other network paths and load a fresh web page. Approve any Apple trust prompt on the iPad.
+The receiver header shows the active connection, network and USB driver state. The bottom line reports the next step or live frame statistics. **Retry** restarts a failed connection. If Safari is offline while USB video works, see [USB sharing recovery](docs/Troubleshooting.md).
 
-If Windows refuses ICS, **USB mode → Test WinNAT sharing over USB…** tries a private IPv4 subnet and a single DHCP lease on the Apple USB interface. Use this option with a connected, unlocked iPad. It requires administrator approval and a default Ethernet or Wi-Fi uplink. It stops if an existing WinNAT configuration, DHCP server or subnet would conflict. Closing WiredCast ends the trial. An iPad internet check and a live mirroring session are still needed to validate this method on your hardware.
+![Main receiver with the USB-C and LAN tabs, connection status and preview controls](docs/images/receiver.png)
 
-## Advanced settings
+## Open a separate preview
 
-Click **Advanced…** to choose AirPlay resolution, frame rate, video/audio synchronization and extra UxPlay arguments. The frame rate also controls the USB preview cap. Applying settings restarts the receivers.
+1. Choose **Open preview window**. Keep its receiver window open.
+2. Move or resize the preview on any monitor. In **WiredCast preview** mode, iPadKVM follows the picture automatically.
+3. Close the preview or select **Return preview** to put it back.
 
-- **Direct USB decoder** offers Automatic, Prefer GPU and Software compatibility.
-- **AirPlay decoder → Prefer GPU when available** lets GStreamer select a compatible H.264 decoder, including Direct3D 11 on Windows. This applies to AirPlay over Ethernet, Wi-Fi and a USB network link. Leave it unchecked for the bundled software decoder.
-- **Playback volume** applies to both transports. Set it to zero to mute.
+![Detached preview with the receiver name and iPad connection instructions](docs/images/preview.png)
 
-The **Connection and recovery** tab controls receiver name, preferred internet-sharing uplink, direct USB projection mode, renderer color, automatic reconnection, preview selection and connection logging. Use **Windows audio output** for Windows per-app playback routing. **Restore defaults** previews the defaults; **Apply** saves them. The embedded renderer reports resolution, frame count, measured FPS and latency when available.
+## Use more than one iPad
 
-## Diagnostics
+1. Choose **Add iPad…** on the main toolbar. A separate LAN receiver opens with a name such as **WiredCast-2**.
+2. On the next iPad, select that numbered name in **Screen Mirroring**. Repeat for each additional device. The first receiver can use USB or LAN. Additional receivers use LAN for video.
+3. Open **iPadKVM settings…** from each receiver. Choose **WiredCast preview**, assign a different trusted iPad to each window, and start control. Check the device code before typing. AirPlay names and trusted device codes are separate.
+4. Click the window you want to control and move over the picture. Leaving it returns control to Windows. Close a numbered receiver to end that session. Closing the main receiver ends the group.
 
-**%LOCALAPPDATA%\WiredCast\Logs\capture.log** records device discovery, USB handshake, AirPlay startup, and frame counters. Run **Test-Receivers.py** with a live source, Python 3 and Bonjour's dns-sd.exe for discovery, RTSP and video checks. An empty preview in USB network mode should be tested through iPad Screen Mirroring. In direct capture mode, unlock the iPad and use **Retry** after a handshake failure.
+![Second receiver showing the distinct WiredCast-2 destination and its own iPadKVM button](docs/images/additional.png)
 
-If the header reports **Windows Code 22**, the iPad USB device is disabled. Choose **Enable iPad…** and approve the administrator prompt. After direct capture is restored, you can switch back to sharing PC internet if desired.
+**Prerelease limits** — Up to eight receiver windows can open. Available bandwidth and decoding capacity determine how many streams run smoothly. Separate listeners and window routing have been tested. Simultaneous video and input with several physical iPads still need [hardware verification](docs/Test-results.md).
 
-To test AirPlay decoding independently of an iPad, run `python Test-AirPlayDecoder.py "C:\Program Files\WiredCast\0.3.0\AirPlay" --require-gpu` with FFmpeg on your PATH. It sends a 12-frame H.264 clip through software, automatic and Direct3D 11 decoding and checks the frame data for the preview. Omit `--require-gpu` on PCs without a compatible GPU.
+## Set up keyboard and mouse control
 
-See [Architecture](Architecture.md) for transport selection and recovery, [Troubleshooting](Troubleshooting.md) for driver and sharing errors, and [hardware test results](Test-results.md) for the tested paths and limitations.
+### Diagnostics and first use
 
-## References
+1. Open **iPadKVM settings…** and select **Diagnostics**.
+2. Choose **Set up input…**. This prepares Python and the Apple connection libraries for your account. No separate Git, Xcode or Bluetooth setup is required.
+3. Attach one unlocked iPad over USB and trust this computer. Under **Connection**, select **USB cable**, choose **Discover** and select its device code. Record which iPad the code identifies.
+4. Return to **Diagnostics** and choose **Check connection**. If the Developer Mode setting is hidden on the iPad, choose **Show Developer Mode…**.
+5. On the iPad, open **Settings** and select **Privacy & Security**.
+6. Enable **Developer Mode**, review Apple's warning, restart and confirm.
+7. If the input service is still missing, choose **Mount image…** in Diagnostics. This downloads a signed developer image and sends personalization identifiers and a nonce to Apple for a signing ticket. Check the connection again after the mount.
+8. For network control, choose **Pair LAN over USB** while attached. This authorizes the PC to control that iPad on the local network. Repeat the device steps for each iPad. **Test pointer** moves the pointer without clicking.
 
-- [UxPlay](https://github.com/FDH2/UxPlay) provides the AirPlay receiver.
-- [uxplay-windows](https://github.com/leapbtw/uxplay-windows) provides the supplemental playback, autodetect, level and volume plugins from its pinned Windows release.
-- The [MSYS2 UCRT64 GStreamer plugins](https://packages.msys2.org/package/mingw-w64-ucrt-x86_64-gst-plugins-bad) provide the matching 1.28.3 Direct3D 11 decoder and support libraries.
-- [USB Mirror v0.4.1](https://github.com/elghifari/USBMirror/tree/v0.4.1) provides the direct USB capture runtime and device driver utility.
-- [iPhoneMirror v1.8.3](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.3) provides the matching AirPlay host protocol, host source and UxPlay runtime. Build-Host.ps1 reproduces the WiredCast customizations using hash-verified upstream source.
-- [Windows USB reverse-tethering experiment](https://github.com/0xaander/iphone-usb-reverse-tethering-windows) and [Microsoft's USB composite interface enumeration documentation](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/support-for-interface-collections) informed the separate USB networking mode.
+![Diagnostics panel with input setup, Developer Mode, developer image and LAN pairing controls](docs/images/diagnostics.png)
+
+### Connection and shortcuts
+
+Choose **Auto (USB first)** to prefer a cable and fall back to the same paired iPad on LAN. Select **USB cable** or **Paired LAN** to lock the control link to one route. A saved LAN code can appear even when the device is offline.
+
+Choose **Start control** to save and connect. Choose **Stop** to edit settings. **Ctrl+Alt+Shift+Esc** releases captured input. **Swap Ctrl and Command** lets Windows Ctrl shortcuts act as Command shortcuts on iPadOS.
+
+![Connection settings for preview control, device selection, scrolling and emergency release](docs/images/connection.png)
+
+### Clipboard and file transfers
+
+**Universal Clipboard** is optional. Only one iPad can share the Windows clipboard at a time. New copies can replace clipboard contents even when another window is active. Stop sharing before copying sensitive material.
+
+- **To iPad** — Drag local files onto the live picture or **Drop files to send**. Paste in Files. Choose **Find apps** to also save named documents in the **WiredCast** folder inside the selected app under **On My iPad**. Media-only drops can request Paste in the open app.
+- **To Windows** — Copy in Files or Photos, then drag **Drag file from iPad** into Explorer. Hover for the filename. A name such as `iPad-1.docx` means the source app supplied Word document data without a usable filename. It is the first staged item in that copy.
+- **Limits** — Up to 32 files and 32 MiB per transfer. Zip folders first. Save incoming files outside the temporary cache to keep them.
+
+![Clipboard options for sharing files, selecting a document destination and pasting photos](docs/images/clipboard.png)
+
+### Physical edge layout
+
+1. On the first receiver, choose **Physical iPad edge** to work directly on the iPad without a preview.
+2. Drag the teal iPad next to a monitor. **Start** and **Length** place the shared edge on that monitor.
+3. Choose **Start control** and push the pointer through the shared edge. Cross back to return. Increase resistance if the pointer crosses accidentally.
+
+![Layout panel placing the physical iPad to the left of the Windows monitors](docs/images/layout.png)
+
+## Tune video and recovery
+
+### Video and audio
+
+**Test link…** measures transfers to and from the selected iPad using temporary data. It recommends a video request based on the control link, which may differ from the video route. The iPad chooses the actual bitrate. Open **Settings…** and select **Video and audio** to choose up to 1080p at 60 fps, adjust volume or try GPU decoding. Applying changes restarts the receiver.
+
+![AirPlay resolution, frame rate, audio synchronization, volume and decoder settings](docs/images/video.png)
+
+### Connection and recovery
+
+Set the AirPlay name, internet uplink, USB behavior and retry policy here. Choose **Verbose** when investigating a problem. Logs are under `%LOCALAPPDATA%\WiredCast\Logs`. Numbered receivers use separate log files. Return to **Connection changes** for everyday use.
+
+![Connection and recovery options with a description of the selected receiver name](docs/images/recovery.png)
+
+## Help and development
+
+The screenshots show actual Windows forms with example settings and idle previews. Device names, monitor arrangements and connection details vary.
+
+- [Input setup, file formats and troubleshooting](iPadKVM/README.md)
+- [Network and driver troubleshooting](docs/Troubleshooting.md)
+- [Build instructions and repository layout](docs/Build.md)
+- [Architecture](docs/Architecture.md) · [Test results](docs/Test-results.md) · [Sources and notices](docs/Dependencies.md)
+
+### Uninstall
+
+1. Close WiredCast and exit iPadKVM from the notification area.
+2. Open **Windows Settings** and select **Apps**.
+3. Open **Installed apps**, find **WiredCast** and choose **Uninstall**.
+
+Uninstalling does not revoke iPad trust or remove pairing records.
