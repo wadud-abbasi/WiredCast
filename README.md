@@ -10,12 +10,16 @@ Mirror an iPhone or iPad on your PC over USB-C, Ethernet or Wi-Fi. Use your Wind
 
 Use the same keyboard and mouse whether you're looking at the Windows preview or the device beside your monitor. On a supported iPad, one USB-C cable can carry the picture, input and your PC's internet connection.
 
-✅ Documented support · 🟡 Related feature or partial support · — Not documented in the linked guides
+✅ Supported in the cited docs or code · 🟡 Partial support · — Not found in the reviewed sources
 
 | Windows feature for iPhone or iPad | WiredCast | [iPhoneMirror](https://github.com/RayrenSX/iPhoneMirror)<br>([Mirract](https://github.com/RayrenSX/iPhoneMirror/blob/main/docs/en/USER_GUIDE.md)) | [Mirrorly](https://github.com/AnasSAV/mirrorly/blob/HEAD/README.md) | [ZenLink](https://github.com/zenvyzenshiro/zenlink/blob/HEAD/README.md) | [iPhone Link](https://github.com/kelvindaniyar/iphone-link/blob/HEAD/README.md) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | Screen mirroring over both USB and Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Launch at Windows sign-in](docs/Architecture.md#sign-in-and-kvm) | ✅ | — | — | ✅ | [✅](https://github.com/kelvindaniyar/iphone-link/blob/edb3d2ca5bc941f4e4fbbb0e2fa4379606b011be/rust-v4/apps/iphone-link-desktop/src/window_dwm.rs#L1689-L1692) |
 | Keyboard and mouse in the mirrored window | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Start control with mirroring after setup | ✅ | [✅ Opt-in](https://github.com/RayrenSX/iPhoneMirror/blob/v1.8.5/src/App/Localization/Strings.en-US.xaml#L1805-L1807) | ✅ | ✅ Apple Driver | ✅ iOS 27+ |
+| [Separate pointer and scroll settings](kvm/README.md#layout-input-and-calibration) | ✅ By tab | [✅ By device](https://github.com/RayrenSX/iPhoneMirror/blob/v1.8.5/src/App/ViewModels/MainViewModel.DeviceControlPreferences.cs#L16-L34) | — | — | — |
+| [Separate automatic KVM connection methods](kvm/README.md#which-input-link) | ✅ By tab | [🟡 App-wide](https://github.com/RayrenSX/iPhoneMirror/blob/v1.8.5/src/App/ViewModels/MainViewModel.MirroringAutoControl.cs#L42-L70) | — | — | — |
 | [Screen-edge KVM](kvm/README.md#choose-how-to-work) without mirroring | ✅ | — | — | — | — |
 | [Per-device edge layout](docs/images/layout.png) with adjustable position and resistance | ✅ | — | — | — | — |
 | [Separate windows for multiple devices](docs/Architecture.md#independent-receivers) at once | ✅ | ✅ | — | — | — |
@@ -32,7 +36,7 @@ Use the same keyboard and mouse whether you're looking at the Windows preview or
 | Live [KVM queue and send times](kvm/docs/FEASIBILITY.md#latency) at p50, p95 and p99 | ✅ | — | — | — | — |
 | [Two-way speed test](https://github.com/wadud-abbasi/WiredCast/wiki/Clipboard-and-files#test-transfer-speeds) with an AirPlay recommendation | ✅ | — | — | — | — |
 
-The columns link to the project guides reviewed on December 14, 2026. OCR reads visible text from the screen. A shared clipboard transfers the item you copied.
+Compared on December 14, 2026. OCR reads visible text from the screen. A shared clipboard transfers the item you copied.
 
 WiredCast has eight receiver slots. [Tests covered](docs/Test-results.md) one USB device alongside two LAN listeners. Eight simultaneous live streams remain unverified. USB internet sharing is experimental and depends on the device.
 
@@ -44,6 +48,8 @@ WiredCast has eight receiver slots. [Tests covered](docs/Test-results.md) one US
 2. Open WiredCast from Start or the tray. Connect both devices to the same local network, or use a supported USB data cable.
 3. On the iPhone or iPad, open Control Center, tap Screen Mirroring and choose WiredCast.
 
+At Windows sign-in, WiredCast starts the receiver in the tray by default. For AirPlay, select WiredCast on your device when you're ready to share. The window opens with the first picture.
+
 [Installation and upgrades](https://github.com/wadud-abbasi/WiredCast/wiki/Installation) · [USB and LAN setup](https://github.com/wadud-abbasi/WiredCast/wiki/Connections)
 
 <br clear="right">
@@ -51,7 +57,9 @@ WiredCast has eight receiver slots. [Tests covered](docs/Test-results.md) one US
 ## Work across devices
 
 1. [Open separate windows](https://github.com/wadud-abbasi/WiredCast/wiki/Windows-and-startup) for up to eight receivers. Device 1 supports USB video. Additional devices use LAN. Press Alt+Enter for full screen.
-2. [Set up KVM](https://github.com/wadud-abbasi/WiredCast/wiki/KVM) to click, drag, scroll and type. Apple input requires Developer Mode. Mirroring alone works without it.
+2. [Set up KVM](https://github.com/wadud-abbasi/WiredCast/wiki/KVM) on a dedicated tab for each device. Choose the trusted device, adjust the input link, pointer and scrolling, then select **Start control**. Keep **Start control when mirroring connects** checked for future sessions. Apple KVM requires Developer Mode. Mirroring alone works without it.
 3. [Share the clipboard](https://github.com/wadud-abbasi/WiredCast/wiki/Clipboard-and-files) to transfer text, images and files with one device at a time.
+
+Each tab remembers its KVM settings and which device to control. If a different device mirrors to that tab, input can still go to the previous device. Stop control and update the trusted device in KVM settings before reusing a tab.
 
 [Frequently asked questions](https://github.com/wadud-abbasi/WiredCast/wiki/Frequently-asked-questions) · [Documentation](https://github.com/wadud-abbasi/WiredCast/wiki/Documentation) · [Troubleshooting](docs/Troubleshooting.md) · [Build](docs/Build.md) · [Credits](docs/Dependencies.md)
