@@ -4,6 +4,10 @@ Mirror an iPhone or iPad on Windows. Use Device 1 for USB-C or LAN and add more 
 
 **[Download the Windows x64 installer](https://github.com/wadud-abbasi/WiredCast/releases/download/v1.0.0/WiredCast-Setup-1.0.0-x64.exe)** · [Release notes and ZIP](https://github.com/wadud-abbasi/WiredCast/releases/tag/v1.0.0) · [Troubleshooting](docs/Troubleshooting.md)
 
+## Multi-USB research branch
+
+[Read the test results and run the two-device probe](docs/Multi-USB.md). This experiment is separate from the 1.0 installer. Additional tabs still use LAN video.
+
 ## What you can do
 
 | Goal | How WiredCast helps |
