@@ -9,7 +9,7 @@ $hostBinary=Join-Path $runtime 'AirPlay\iPhoneMirror.UxPlayHost.exe'
 if((Get-FileHash $hostBinary).Hash -ne (Get-Content "$PSScriptRoot\scripts\Host.sha256").Trim()){
     throw 'Freshly built host differs from the reviewed Host.sha256.'
 }
-$files=git -C $PSScriptRoot ls-files --cached -- '*.cs' '*.py' '*.ps1' '*.cmd' '*.md' '*.png' '*.LICENSE' '*.sha256' '*.patch' '*.h' 'kvm/options.example.json' 'kvm/requirements.txt'
+$files=git -C $PSScriptRoot ls-files --cached -- 'LICENSE' '*.cs' '*.py' '*.ps1' '*.cmd' '*.md' '*.png' '*.LICENSE' '*.sha256' '*.patch' '*.h' 'kvm/options.example.json' 'kvm/requirements.txt'
 if($LASTEXITCODE){throw 'Could not enumerate package sources.'}
 foreach($file in $files){
     if($file.StartsWith('.') -or !(Test-Path -LiteralPath (Join-Path $PSScriptRoot $file) -PathType Leaf)){continue}

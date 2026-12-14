@@ -88,6 +88,8 @@ if($LASTEXITCODE){throw 'USB DHCP helper compilation failed'}
 if($LASTEXITCODE){throw 'USB sharing service compilation failed'}
 }
 Copy-Item -LiteralPath "$PSScriptRoot\scripts\InternetMode.ps1","$PSScriptRoot\scripts\Share-Internet.ps1","$PSScriptRoot\scripts\UsbState.ps1","$PSScriptRoot\scripts\UsbService.ps1","$PSScriptRoot\scripts\SignIn.ps1","$PSScriptRoot\scripts\WinNat.ps1","$PSScriptRoot\README.md","$PSScriptRoot\FEASIBILITY.md","$PSScriptRoot\EXTERNAL_DISPLAY_RESEARCH.md","$PSScriptRoot\scripts\Uninstall.ps1" -Destination $Output -Force
+# The bundled runtime already has its own LICENSE.
+Copy-Item -LiteralPath "$PSScriptRoot\LICENSE" -Destination "$Output\WiredCast.LICENSE" -Force
 foreach($folder in 'docs','kvm\docs','kvm\licenses'){
     $target=Join-Path $Output $folder
     New-Item -ItemType Directory -Force $target | Out-Null

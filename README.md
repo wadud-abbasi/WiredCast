@@ -63,3 +63,7 @@ At Windows sign-in, WiredCast starts the receiver in the tray by default. For Ai
 Give each device its own KVM profile. For example, use USB and a physical screen edge for your iPad, then use paired LAN and the mirrored window for your iPhone. Each device tab saves its profile and control target. Before reusing a tab, stop control and update the trusted device in KVM settings so input goes to the right screen.
 
 [Frequently asked questions](https://github.com/wadud-abbasi/WiredCast/wiki/Frequently-asked-questions) · [Documentation](https://github.com/wadud-abbasi/WiredCast/wiki/Documentation) · [Troubleshooting](docs/Troubleshooting.md) · [Build](docs/Build.md) · [Credits](docs/Dependencies.md)
+
+## License
+
+WiredCast is licensed under the [GNU General Public License version 3](LICENSE) (GPL-3.0-only). The [KVM component](kvm/licenses/THIRD_PARTY_LICENSES.md) retains its GPL-3.0-or-later license. [Third-party components](docs/Dependencies.md) retain their respective licenses.
