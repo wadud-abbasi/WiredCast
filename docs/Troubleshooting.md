@@ -31,7 +31,7 @@ Run these commands in the source folder or extracted setup ZIP.
 
 ```powershell
 .\Tests\Test-Regression.ps1
-python Tests\Test-AirPlayDecoder.py "$env:ProgramFiles\WiredCast\1.0.1\AirPlay" --require-gpu
+python Tests\Test-AirPlayDecoder.py "$env:ProgramFiles\WiredCast\1.0.2\AirPlay" --require-gpu
 python Tests\Test-Receivers.py --interface "Wi-Fi" --discovery-only
 python Tests\Test-Receivers.py --interface "Wi-Fi"
 python Tests\Test-VideoStability.py --minutes 15

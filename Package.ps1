@@ -1,6 +1,6 @@
 param([string]$Output=(Join-Path $env:LOCALAPPDATA 'WiredCast\Releases'),[string]$AirPlayHost=(Join-Path $PSScriptRoot 'WiredCast.AirPlayHost.exe'))
 $ErrorActionPreference='Stop'
-$work=Join-Path $Output ('1.0.1-'+[guid]::NewGuid().ToString('N'))
+$work=Join-Path $Output ('1.0.2-'+[guid]::NewGuid().ToString('N'))
 $package=Join-Path $work 'WiredCast'
 $runtime=Join-Path $work 'runtime'
 New-Item -ItemType Directory -Force $package | Out-Null
@@ -37,9 +37,9 @@ $hostSource=Join-Path $env:LOCALAPPDATA 'WiredCast\Packages\host-source'
 $corresponding=New-Item -ItemType Directory "$package\AirPlayHost-source"
 foreach($name in 'UxPlayHost.cpp','WiredCastHost.cpp','IpcProtocol.h'){Copy-Item -LiteralPath (Join-Path $hostSource $name) -Destination $corresponding.FullName}
 Copy-Item -LiteralPath "$runtime\LICENSE","$runtime\SOURCE.md" -Destination $corresponding.FullName
-$zip=Join-Path $work 'WiredCast-1.0.1-win-x64.zip'
+$zip=Join-Path $work 'WiredCast-1.0.2-win-x64.zip'
 Compress-Archive -LiteralPath $package -DestinationPath $zip
-$exe=Join-Path $work 'WiredCast-Setup-1.0.1-x64.exe'
+$exe=Join-Path $work 'WiredCast-Setup-1.0.2-x64.exe'
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 & $compiler /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll "/resource:$zip,WiredCast.Setup.zip" "/out:$exe" "$PSScriptRoot\src\Setup.cs" "$PSScriptRoot\src\Version.cs"
 if($LASTEXITCODE){throw 'Installer compilation failed.'}

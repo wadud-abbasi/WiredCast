@@ -1,5 +1,9 @@
 # Validation record
 
+## 1.0.2
+
+The tray harness clicked all three Help links and inspected their launch requests. Each request used the Windows default HTTPS handler with the intended GitHub wiki URL. The harness also checked that the tray has no duplicate KVM settings item and that Stop all KVM input still reaches the managed controller.
+
 ## 1.0.1
 
 The Windows form tests checked the USB reminder inside the preview, its timed fade and immediate removal when switching to Device 1. The hint did not block tab changes or close a detached window. The sign-in test checked the task identity and launch options without changing scheduled tasks. The [multi-USB study](Multi-USB.md) documents the separate experimental probe.

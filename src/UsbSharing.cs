@@ -18,7 +18,7 @@ internal static class UsbSharing
     internal const string Name = "WiredCastUsbSharing";
     internal const string Key = @"SYSTEM\CurrentControlSet\Services\WiredCastUsbSharing\Parameters";
     internal static readonly string Folder = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WiredCast", "1.0.1");
+        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WiredCast", "1.0.2");
 
     internal static string AllowedUser()
     {

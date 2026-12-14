@@ -410,7 +410,7 @@ internal sealed partial class WiredCast : Form
         if (ScreenSession.Extra)
             return false;
         string expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                                       "WiredCast", "1.0.1");
+                                       "WiredCast", "1.0.2");
         return String.Equals(AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar),
                              expected, StringComparison.OrdinalIgnoreCase);
     }
@@ -1194,7 +1194,7 @@ internal sealed partial class WiredCast : Form
             if (!ScreenSession.Extra && args.Contains("--installed-airplay"))
             {
                 var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                                             @"WiredCast\1.0.1\AirPlay\iPhoneMirror.UxPlayHost.exe");
+                                             @"WiredCast\1.0.2\AirPlay\iPhoneMirror.UxPlayHost.exe");
                 if (File.Exists(installed))
                     HostPath = installed;
             }

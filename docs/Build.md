@@ -1,6 +1,6 @@
 # Building WiredCast
 
-For ordinary Windows installations, use the [packaged installer](https://github.com/wadud-abbasi/WiredCast/releases/tag/v1.0.1). It contains the compiled application, host and patched receiver. The following steps are for development.
+For ordinary Windows installations, use the [packaged installer](https://github.com/wadud-abbasi/WiredCast/releases/tag/v1.0.2). It contains the compiled application, host and patched receiver. The following steps are for development.
 
 ## Repository map
 
@@ -32,7 +32,7 @@ The source build applies [UxPlay-usb.patch](../scripts/UxPlay-usb.patch) to UxPl
 .\kvm\Build.ps1 -Test
 ```
 
-The default receiver output is %LOCALAPPDATA%\WiredCast\Build\1.0.1. The local build does not automatically switch USB sharing. A packaged installation supports the elevated helper.
+The default receiver output is %LOCALAPPDATA%\WiredCast\Build\1.0.2. The local build does not automatically switch USB sharing. A packaged installation supports the elevated helper.
 
 The panel test renders WinForms using example settings and checks that screen-specific input follows detachment and return. Use an ordinary interactive Windows desktop. The receiver and input regressions use temporary state and simulated events. See [hardware checks](../kvm/docs/PHYSICAL_TESTS.md) and [troubleshooting](Troubleshooting.md) for device tests.
 

@@ -9,6 +9,8 @@ using System.Windows.Forms;
 // connections, saved settings or input hooks.
 internal sealed partial class WiredCast
 {
+    static ProcessStartInfo lastUtility;
+
     internal void ShowExampleDevices()
     {
         DisplayTabs((1 << 1) | (1 << 2) | (1 << 3));
@@ -100,10 +102,27 @@ internal sealed partial class WiredCast
                 {
                     // The harness is outside Program Files. Illustrate a default installation.
                     menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Start WiredCast at sign-in").Checked = true;
-                    if (menu.Items.Cast<ToolStripItem>().Any(i => i.Text == "Open Startup apps") ||
-                        menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Help").DropDownItems.Count != 2)
-                        throw new Exception("Unexpected tray layout");
+                    if (menu.Items.OfType<ToolStripMenuItem>().Any(i => i.Text == "Open Startup apps" ||
+                        i.Text.Contains("KVM settings")))
+                        throw new Exception("Unexpected tray shortcut");
                     PanelShots.Save(menu, "tray");
+                    var help = menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Help");
+                    help.ShowDropDown();
+                    PanelShots.Save(help.DropDown, "help");
+                    help.HideDropDown();
+                    var links = help.DropDownItems.OfType<ToolStripMenuItem>().ToArray();
+                    string[] pages = { "", "/Frequently-asked-questions", "/Documentation" };
+                    if (links.Length != pages.Length + 1 || links.Last().Text != "Open logs folder")
+                        throw new Exception("Unexpected Help layout");
+                    for (int i = 0; i < pages.Length; i++)
+                    {
+                        lastUtility = null;
+                        links[i].PerformClick();
+                        if (lastUtility == null || !lastUtility.UseShellExecute ||
+                            lastUtility.FileName != "https://github.com/wadud-abbasi/WiredCast/wiki" + pages[i])
+                            throw new Exception("Help did not target the correct wiki page");
+                    }
+                    Console.WriteLine("PASS all three Help links use the default HTTPS handler");
                 }
                 finally { menu.Close(); }
                 ScreenSession.Configure(new[] { "--screen", "1", "--owner", Process.GetCurrentProcess().Id.ToString() });

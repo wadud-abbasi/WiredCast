@@ -20,7 +20,6 @@ internal sealed partial class WiredCast
     readonly Dictionary<int, Panel> panes = new Dictionary<int, Panel>();
     IntPtr parentPane;
     bool Embedded { get { return slot > 1 && ScreenSession.Owner > 0; } }
-    const int OpenSettings = OpeningSettings + 1;
     bool restartRequested;
 #if PANEL_TEST
     static readonly string WakeName = @"Local\WiredCast.Test." + Process.GetCurrentProcess().Id;
@@ -235,7 +234,7 @@ internal sealed partial class WiredCast
 
     bool HandleDeviceMessage(ref Message m)
     {
-        if (m.Msg < RegisterDevice || m.Msg > OpenSettings || !trayEnabled || quitting)
+        if (m.Msg < RegisterDevice || m.Msg > OpeningSettings || !trayEnabled || quitting)
             return false;
         if (Embedded)
         {
@@ -243,8 +242,6 @@ internal sealed partial class WiredCast
             {
                 if (m.Msg == ResizePane)
                     ResizeEmbedded();
-                if (m.Msg == OpenSettings)
-                    OpenKvm(false);
                 if (m.Msg == ExitDevice)
                     Quit();
             }
@@ -320,12 +317,6 @@ internal sealed partial class WiredCast
         openRequest = new EventWaitHandle(false, EventResetMode.AutoReset, WakeName);
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open WiredCast", null, delegate { Present(); });
-        var control = menu.Items.Add("KVM settings…", null, delegate {
-            if (selectedSlot == 1)
-                OpenKvm(false);
-            else
-                PostMessage(windows[selectedSlot], OpenSettings, IntPtr.Zero, Handle);
-        });
         menu.Items.Add("Stop all KVM input", null, delegate {
             foreach (var pair in windows)
             {
@@ -339,7 +330,6 @@ internal sealed partial class WiredCast
         var startup = new ToolStripMenuItem("Start WiredCast at sign-in");
         var entry = new StartupEntry(Application.ExecutablePath);
         menu.Opening += delegate {
-            control.Text = windows.Count == 1 ? "KVM settings…" : "Device " + selectedSlot + " KVM settings…";
             try { startup.Checked = entry.Enabled; startup.Enabled = true; }
             catch (Exception) { startup.Enabled = false; }
         };
@@ -354,13 +344,17 @@ internal sealed partial class WiredCast
         menu.Items.Add(startup);
         var help = new ToolStripMenuItem("Help");
         menu.Items.Add(help);
-        help.DropDownItems.Add("User guide", null, delegate {
-            OpenUtility("https://github.com/wadud-abbasi/WiredCast/wiki", "");
+        const string wiki = "https://github.com/wadud-abbasi/WiredCast/wiki";
+        help.DropDownItems.Add("User guide", null, delegate { OpenUtility(wiki); });
+        help.DropDownItems.Add("Frequently asked questions", null, delegate {
+            OpenUtility(wiki + "/Frequently-asked-questions");
         });
+        help.DropDownItems.Add("Documentation", null, delegate { OpenUtility(wiki + "/Documentation"); });
+        help.DropDownItems.Add(new ToolStripSeparator());
         help.DropDownItems.Add("Open logs folder", null, delegate {
             var logs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                                     "WiredCast", "Logs");
-            OpenUtility(logs, "");
+            OpenUtility(logs);
         });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Restart WiredCast", null, delegate {
@@ -375,10 +369,16 @@ internal sealed partial class WiredCast
         monitor.Start();
     }
 
-    static void OpenUtility(string path, string args)
+    static void OpenUtility(string path)
     {
-        try { using (Process.Start(new ProcessStartInfo(path, args) { UseShellExecute = true })) {} }
+        // Let Windows use the default browser for HTTPS and Explorer for folders.
+        var target = new ProcessStartInfo(path) { UseShellExecute = true };
+#if PANEL_TEST
+        lastUtility = target;
+#else
+        try { using (Process.Start(target)) {} }
         catch (Exception e) { MessageBox.Show(e.Message, "WiredCast"); }
+#endif
     }
 
     void InitializeSession(bool live)

@@ -1,7 +1,7 @@
 # Construct only the scheduled task definition. Never call registration or removal in this test.
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\..\scripts\SignIn.ps1"
-$dir=Join-Path $env:ProgramFiles 'WiredCast\1.0.1'
+$dir=Join-Path $env:ProgramFiles 'WiredCast\1.0.2'
 $current=New-WiredCastSignInDefinition $dir
 if ($current.Actions[0].Execute -ne "$dir\WiredCast.exe" -or
     $current.Actions[0].Arguments -ne '--background --fast-sign-in' -or

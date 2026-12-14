@@ -161,7 +161,7 @@ internal static class ReceiverRegression
         var sandbox = @"Software\WiredCast-Test-" + Guid.NewGuid().ToString("N");
         try
         {
-            var entry = new StartupEntry(@"C:\Program Files\WiredCast\1.0.1\WiredCast.exe", sandbox);
+            var entry = new StartupEntry(@"C:\Program Files\WiredCast\1.0.2\WiredCast.exe", sandbox);
             Expect(!entry.AllowSignIn(), "no scheduled launch without the Run entry");
             entry.Enabled = true;
             Expect(entry.Enabled && entry.AllowSignIn(), "startup enabled for both launch paths");
