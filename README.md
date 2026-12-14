@@ -18,8 +18,8 @@ Use the same keyboard and mouse whether you're looking at the Windows preview or
 | [Launch at Windows sign-in](docs/Architecture.md#sign-in-and-kvm) | ✅ | — | — | ✅ | [✅](https://github.com/kelvindaniyar/iphone-link/blob/edb3d2ca5bc941f4e4fbbb0e2fa4379606b011be/rust-v4/apps/iphone-link-desktop/src/window_dwm.rs#L1689-L1692) |
 | Keyboard and mouse in the mirrored window | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Start control with mirroring after setup | ✅ | [✅ Opt-in](https://github.com/RayrenSX/iPhoneMirror/blob/v1.8.5/src/App/Localization/Strings.en-US.xaml#L1805-L1807) | ✅ | ✅ Apple Driver | ✅ iOS 27+ |
-| [Separate pointer and scroll settings](kvm/README.md#layout-input-and-calibration) | ✅ By tab | [✅ By device](https://github.com/RayrenSX/iPhoneMirror/blob/v1.8.5/src/App/ViewModels/MainViewModel.DeviceControlPreferences.cs#L16-L34) | — | — | — |
-| [Separate automatic KVM connection methods](kvm/README.md#which-input-link) | ✅ By tab | [🟡 App-wide](https://github.com/RayrenSX/iPhoneMirror/blob/v1.8.5/src/App/ViewModels/MainViewModel.MirroringAutoControl.cs#L42-L70) | — | — | — |
+| [Saved KVM profiles](kvm/README.md#layout-input-and-calibration) with custom pointer and scroll settings | ✅ | [✅](https://github.com/RayrenSX/iPhoneMirror/blob/v1.8.5/src/App/ViewModels/MainViewModel.DeviceControlPreferences.cs#L16-L34) | — | — | — |
+| [Independent connection settings](kvm/README.md#which-input-link) for each KVM profile | ✅ | [🟡 App-wide](https://github.com/RayrenSX/iPhoneMirror/blob/v1.8.5/src/App/ViewModels/MainViewModel.MirroringAutoControl.cs#L42-L70) | — | — | — |
 | [Screen-edge KVM](kvm/README.md#choose-how-to-work) without mirroring | ✅ | — | — | — | — |
 | [Per-device edge layout](docs/images/layout.png) with adjustable position and resistance | ✅ | — | — | — | — |
 | [Separate windows for multiple devices](docs/Architecture.md#independent-receivers) at once | ✅ | ✅ | — | — | — |
@@ -60,6 +60,6 @@ At Windows sign-in, WiredCast starts the receiver in the tray by default. For Ai
 2. [Set up KVM](https://github.com/wadud-abbasi/WiredCast/wiki/KVM) on a dedicated tab for each device. Choose the trusted device, adjust the input link, pointer and scrolling, then select **Start control**. Keep **Start control when mirroring connects** checked for future sessions. Apple KVM requires Developer Mode. Mirroring alone works without it.
 3. [Share the clipboard](https://github.com/wadud-abbasi/WiredCast/wiki/Clipboard-and-files) to transfer text, images and files with one device at a time.
 
-Each tab remembers its KVM settings and which device to control. If a different device mirrors to that tab, input can still go to the previous device. Stop control and update the trusted device in KVM settings before reusing a tab.
+Give each device its own KVM profile. For example, use USB and a physical screen edge for your iPad, then use paired LAN and the mirrored window for your iPhone. Each device tab saves its profile and control target. Before reusing a tab, stop control and update the trusted device in KVM settings so input goes to the right screen.
 
 [Frequently asked questions](https://github.com/wadud-abbasi/WiredCast/wiki/Frequently-asked-questions) · [Documentation](https://github.com/wadud-abbasi/WiredCast/wiki/Documentation) · [Troubleshooting](docs/Troubleshooting.md) · [Build](docs/Build.md) · [Credits](docs/Dependencies.md)
