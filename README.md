@@ -12,7 +12,7 @@ Use the same keyboard and mouse whether you're looking at the Windows preview or
 
 ✅ Documented support · 🟡 Related feature or partial support · — Not documented in the linked guides
 
-| Windows feature for iPhone or iPad | WiredCast | [Mirract](https://github.com/RayrenSX/iPhoneMirror/blob/main/docs/en/USER_GUIDE.md) | [Mirrorly](https://github.com/AnasSAV/mirrorly/blob/HEAD/README.md) | [ZenLink](https://github.com/zenvyzenshiro/zenlink/blob/HEAD/README.md) | [iPhone Link](https://github.com/kelvindaniyar/iphone-link/blob/HEAD/README.md) |
+| Windows feature for iPhone or iPad | WiredCast | [iPhoneMirror](https://github.com/RayrenSX/iPhoneMirror)<br>([Mirract](https://github.com/RayrenSX/iPhoneMirror/blob/main/docs/en/USER_GUIDE.md)) | [Mirrorly](https://github.com/AnasSAV/mirrorly/blob/HEAD/README.md) | [ZenLink](https://github.com/zenvyzenshiro/zenlink/blob/HEAD/README.md) | [iPhone Link](https://github.com/kelvindaniyar/iphone-link/blob/HEAD/README.md) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | Screen mirroring over both USB and Wi-Fi | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Keyboard and mouse in the mirrored window | ✅ | ✅ | ✅ | ✅ | ✅ |
