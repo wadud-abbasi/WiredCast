@@ -13,6 +13,39 @@ internal static class ReceiverRegression
             throw new InvalidOperationException(message);
         Console.WriteLine("PASS " + message);
     }
+    static void ResolutionLink()
+    {
+        using (var editor = new ResolutionEditor(new Settings()))
+        {
+            var width = (NumericUpDown)editor.Controls["AirPlayWidth"];
+            var height = (NumericUpDown)editor.Controls["AirPlayHeight"];
+            var link = (CheckBox)editor.Controls["AirPlayLink"];
+            Expect(!link.Checked, "existing dimensions stay independent by default");
+            link.Checked = true;
+            width.Value = 1280;
+            Expect(height.Value == 720, "linked width updates height");
+            height.Value = 900;
+            Expect(width.Value == 1600, "linked height updates width");
+            width.Value = 1000;
+            Expect(height.Value == 562, "round linked values to even pixels");
+            height.Value = 1080;
+            Expect(width.Value == 1920 && editor.LinkedRatio == new Size(1920, 1080),
+                   "rounded edits retain the original proportions");
+            width.Value = 2560;
+            Expect(width.Value == 1920 && height.Value == 1080, "linked dimensions respect receiver limits");
+            link.Checked = false;
+            width.Value = 900;
+            Expect(height.Value == 1080 && editor.LinkedRatio.IsEmpty, "unlink leaves the other dimension alone");
+            height.Value = 1200;
+            link.Checked = true;
+            width.Value = 600;
+            Expect(height.Value == 800, "relink captures a new portrait aspect ratio");
+            height.Value = 1800;
+            Expect(width.Value == 1080 && height.Value == 1440, "portrait short edge capped proportionally");
+            editor.ResetTo(new Settings());
+            Expect(!link.Checked && width.Value == 1920 && height.Value == 1080, "defaults clear the link");
+        }
+    }
     static void Drops()
     {
         string tmp = System.IO.Path.GetTempFileName();
@@ -25,6 +58,10 @@ internal static class ReceiverRegression
                                                  return System.Threading.Tasks.Task.FromResult("Copied");
                                              }))
             {
+                Expect(shelf.Text == "Send files…", "file picker is labelled as an action");
+                shelf.Transfer(new[] { tmp }).GetAwaiter().GetResult();
+                Expect(sent != null && sent.Single() == tmp, "file picker and drop share the transfer path");
+                sent = null;
                 var data = new DataObject(DataFormats.FileDrop, new[] { tmp });
                 var allowed = DragDropEffects.Copy | DragDropEffects.Move;
                 var args = new DragEventArgs(data, 0, 0, 0, allowed, DragDropEffects.None);
@@ -57,7 +94,7 @@ internal static class ReceiverRegression
         using (var form = (Form)Activator.CreateInstance(type, flags, null, new object[] { true, false }, null))
         {
             var views = (TabControl)type.GetField("views", flags).GetValue(form);
-            var toggle = type.GetMethod("OpenPreview", flags);
+            var toggle = type.GetMethod("ToggleWindow", flags);
             foreach (Control control in new Control[] { form, views.Parent, views, views.TabPages[0],
                                                         views.TabPages[1] })
                 GC.KeepAlive(control.Handle);
@@ -66,8 +103,10 @@ internal static class ReceiverRegression
             var lan = views.TabPages[1].Controls[0].Handle;
             toggle.Invoke(form, null);
             var window = (Form)type.GetField("popout", flags).GetValue(form);
+            Expect(WiredCast.WindowHint.Alpha(2500) == 1 && WiredCast.WindowHint.Alpha(2875) == .5 &&
+                   WiredCast.WindowHint.Alpha(3250) == 0, "hint fades once after 2.5 seconds");
             Expect(form.Bounds == original && window != form && window.Visible,
-                   "separate preview preserves dashboard");
+                   "separate window preserves dashboard");
             foreach (int index in new[] { 1, 0 })
             {
                 views.SelectedIndex = index;
@@ -75,14 +114,38 @@ internal static class ReceiverRegression
                 Application.DoEvents();
                 var panel = views.SelectedTab.Controls[0];
                 Expect(panel.Handle == (index == 0 ? usb : lan),
-                       "detached preview keeps native surface " + index);
+                       "separate window keeps native surface " + index);
                 Expect(panel.RectangleToScreen(panel.ClientRectangle) ==
                            window.RectangleToScreen(window.ClientRectangle),
                        "preview fills separate window after resize " + index);
             }
+            var dashboard = (WiredCast)form;
+            dashboard.PictureChanged(new Size(752, 1080));
+            Expect(window.ClientSize.Height > window.ClientSize.Width, "floating window follows portrait");
+            dashboard.PictureChanged(new Size(1554, 1080));
+            Expect(window.ClientSize.Width > window.ClientSize.Height &&
+                   views.SelectedTab.Controls[0].Handle == usb, "landscape keeps the live video surface");
+            var cmd = window.GetType().GetMethod("ProcessCmdKey", flags);
+            var prior = window.Bounds;
+            var screen = Screen.FromControl(window).Bounds;
+            Func<Keys, int, bool> key = (keys, bits) => (bool)cmd.Invoke(window,
+                new object[] { Message.Create(window.Handle, 0x104, IntPtr.Zero, (IntPtr)bits), keys });
+            Expect(key(Keys.Alt | Keys.Enter, 0) && window.FormBorderStyle == FormBorderStyle.None &&
+                   window.RectangleToScreen(window.ClientRectangle) == screen,
+                   "Alt+Enter fills the current monitor including the taskbar area");
+            dashboard.PictureChanged(new Size(752, 1080));
+            Expect(window.Bounds == screen, "portrait video preserves full screen");
+            Expect(key(Keys.Alt | Keys.Enter, 1 << 30) && window.Bounds == screen,
+                   "auto-repeat leaves full screen stable");
+            Expect(key(Keys.Escape, 0) && window.Bounds == prior && views.SelectedTab.Controls[0].Handle == usb,
+                   "Escape restores position, size and input surface");
+            window.WindowState = FormWindowState.Maximized;
+            key(Keys.Alt | Keys.Enter, 0);
+            key(Keys.Alt | Keys.Enter, 0);
+            Expect(window.WindowState == FormWindowState.Maximized, "restore maximized window");
             window.Close();
             Expect(views.FindForm() == form && views.SelectedTab.Controls[0].Handle == usb,
-                   "closing preview restores original surface");
+                   "closing window restores original surface");
             string pipe = FileShelf.PipeName;
             ScreenSession.Configure(new[] { "--screen", "2" });
             Expect(ScreenSession.ReceiverName("WiredCast") == "WiredCast-2" && FileShelf.PipeName != pipe,
@@ -94,6 +157,66 @@ internal static class ReceiverRegression
     static void Main()
     {
         Application.EnableVisualStyles();
+        ResolutionLink();
+        var sandbox = @"Software\WiredCast-Test-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            var entry = new StartupEntry(@"C:\Program Files\WiredCast\1.0.0\WiredCast.exe", sandbox);
+            Expect(!entry.AllowSignIn(), "no scheduled launch without the Run entry");
+            entry.Enabled = true;
+            Expect(entry.Enabled && entry.AllowSignIn(), "startup enabled for both launch paths");
+            entry.Enabled = false;
+            using (var run = Registry.CurrentUser.OpenSubKey(sandbox + @"\Run"))
+            using (var state = Registry.CurrentUser.OpenSubKey(sandbox + @"\Explorer\StartupApproved\Run", true))
+            {
+                var bytes = (byte[])state.GetValue("WiredCast");
+                Expect(!entry.Enabled && !entry.AllowSignIn() && ((string)run.GetValue("WiredCast")).EndsWith("--background") &&
+                       bytes[0] == 3 && BitConverter.ToInt64(bytes, 4) > 0, "startup disabled with command retained");
+                bytes[0] = 2;
+                state.SetValue("WiredCast", bytes);
+                Expect(entry.Enabled, "read a startup change made outside the app");
+                bytes[0] = 7;
+                state.SetValue("WiredCast", bytes);
+                bool refused = false;
+                try { entry.Enabled = false; }
+                catch (InvalidOperationException) { refused = true; }
+                Expect(refused && !entry.AllowSignIn() && ((byte[])state.GetValue("WiredCast"))[0] == 7, "preserve unfamiliar startup policy");
+            }
+        }
+        finally { Registry.CurrentUser.DeleteSubKeyTree(sandbox, false); }
+        int pid;
+        string token = Guid.NewGuid().ToString("N"), auto = Guid.Empty.ToString("D");
+        Expect(UsbSharing.NetworkArguments(new[] { token, "123", auto, "0" }, out pid) ==
+               "Network -Routing Auto -OwnerPid 123" && pid == 123, "fixed auto sharing action");
+        string nic = Guid.NewGuid().ToString("D");
+        Expect(UsbSharing.NetworkArguments(new[] { token, "456", nic, "1" }, out pid) ==
+               "Network -Routing Auto -OwnerPid 456 -UpstreamId " + nic + " -WasStreaming",
+               "automatic sharing preserves selected adapter");
+        foreach (var invalid in new[] { new string[0], new[] { token, "0", auto, "0" },
+                                        new[] { token, "123", "Ethernet", "0" },
+                                        new[] { token, "123", auto, "Capture" },
+                                        new[] { "invalid", "123", auto, "0" } })
+        {
+            bool rejected = false;
+            try { UsbSharing.NetworkArguments(invalid, out pid); }
+            catch (ArgumentException) { rejected = true; }
+            Expect(rejected, "reject invalid service request");
+        }
+        var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+        var displayReport = serializer.Deserialize<Settings.ProbeReport>(
+            "{\"product\":\"iPad15,3\",\"version\":\"27.2.1\",\"displays\":[" +
+            "{\"display_id\":1,\"kind\":\"integrated\",\"state\":\"mode-present\",\"size\":[1640.0,2360.0]}," +
+            "{\"display_id\":2,\"state\":\"inactive\",\"size\":[0,0]}]}");
+        Expect(displayReport.Summary().Contains("1640 × 2360") && !displayReport.Summary().Contains("Display 2"),
+               "diagnostics distinguish an active mode from a cached inactive slot");
+        using (var page = Settings.DisplayPage())
+        {
+            var buttons = page.Controls.OfType<TableLayoutPanel>().Single().Controls
+                .OfType<FlowLayoutPanel>().Single().Controls.OfType<Button>().ToArray();
+            Expect(buttons.Single(b => b.Text.StartsWith("Create iPad")).Enabled == false &&
+                   buttons.Single(b => b.Text.EndsWith("Diagnostics")).Enabled,
+                   "display diagnostics cannot enable desktop creation");
+        }
         try
         {
             WindowLayout();
@@ -135,7 +258,25 @@ internal static class ReceiverRegression
             var s = Settings.Load(key);
             Expect(s.Options.Valid() && s.Options.Reconnect && s.Fps == 60,
                    "defaults load without saved state");
-            foreach (string legacy in new[] { "2560x1440", "3840x2160" })
+            new Settings { Size = "1000x562", LinkedRatio = new Size(1920, 1080) }.Save(key);
+            var linked = Settings.Load(key);
+            Expect(linked.Size == "1000x562" && linked.LinkedRatio == new Size(1920, 1080),
+                   "saved link keeps its unrounded ratio");
+            using (var k = Registry.CurrentUser.OpenSubKey(key, true))
+                k.SetValue("AirPlayLinkedRatio", "0x0");
+            Expect(Settings.Load(key).LinkedRatio.IsEmpty && Settings.Load(key).Size == "1000x562",
+                   "ignore damaged link without losing custom dimensions");
+            foreach (string custom in new[] { "1600x900", "1440x1000", "1000x1440", "1080x1920" })
+            {
+                s.Size = custom;
+                s.Save(key);
+                var saved = Settings.Load(key);
+                saved.ApplyToHost();
+                Expect(saved.Size == custom && Environment.GetEnvironmentVariable("WIREDCAST_AIRPLAY_SIZE") == custom,
+                       "preserve custom resolution through host launch " + custom);
+            }
+            foreach (string legacy in new[] { "2560x1440", "3840x2160", "1082x1082", "1601x900", "900x1601",
+                                              "0x1080", "-2x720", "1600x900 -fps 120", "1280x", "1920x1080\n" })
             {
                 using (var k = Registry.CurrentUser.CreateSubKey(key))
                 {
@@ -144,7 +285,7 @@ internal static class ReceiverRegression
                 }
                 var migrated = Settings.Load(key);
                 Expect(migrated.Size == "1920x1080" && migrated.Volume == 45,
-                       "recover incompatible " + legacy + " while preserving unrelated settings");
+                       "recover incompatible " + legacy.Trim() + " while preserving unrelated settings");
             }
             s.Options.Name = "Lab-iPad";
             s.Options.Color = RenderColor.PreferHdr;
@@ -174,7 +315,8 @@ internal static class ReceiverRegression
             Expect(fallback.Options.Name == "WiredCast" && fallback.Fps == 60 && fallback.Volume == 19,
                    "damaged settings recover independently");
             new Settings().Save(key);
-            Expect(Settings.Load(key).Volume == 100 && Settings.Load(key).Options.Reconnect,
+            Expect(Settings.Load(key).Volume == 100 && Settings.Load(key).Options.Reconnect &&
+                       Settings.Load(key).Size == "1920x1080",
                    "restore defaults persists");
         }
         finally

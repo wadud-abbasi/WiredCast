@@ -39,3 +39,25 @@ function Get-Snapshot($bindings){
     }
     ConvertTo-Json -InputObject @($values) -Compress
 }
+
+function Open-WiredCastStateDirectory([string]$dir) {
+    $trusted=@('S-1-5-32-544','S-1-5-18')
+    if(!(Test-Path -LiteralPath $dir)){
+        $acl=New-Object Security.AccessControl.DirectorySecurity
+        $acl.SetAccessRuleProtection($true,$false)
+        $acl.SetOwner([Security.Principal.SecurityIdentifier]$trusted[0])
+        foreach($id in ($trusted+'S-1-5-32-545')){
+            $rights=if($id -in $trusted){'FullControl'}else{'ReadAndExecute'}
+            $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]$id,$rights,'ContainerInherit,ObjectInherit','None','Allow'))
+        }
+        [IO.Directory]::CreateDirectory($dir,$acl) | Out-Null
+    }
+    $item=Get-Item -LiteralPath $dir -Force
+    $acl=$item.GetAccessControl()
+    if(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or !$acl.AreAccessRulesProtected -or
+       $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin $trusted){throw 'Unexpected routing state directory permissions.'}
+    foreach($entry in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+        if($entry.IdentityReference.Value -notin $trusted -and
+            ($entry.FileSystemRights -band [Security.AccessControl.FileSystemRights]'Write,Delete,DeleteSubdirectoriesAndFiles,ChangePermissions,TakeOwnership')){throw 'Routing state is writable outside the administrator account.'}
+    }
+}

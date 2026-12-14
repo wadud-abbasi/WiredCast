@@ -1,4 +1,4 @@
-param([string]$Output = (Join-Path $env:LOCALAPPDATA 'WiredCast\Build\0.4.0'),[switch]$UseReleaseBinaries,[string]$AirPlayHost=(Join-Path $PSScriptRoot "WiredCast.AirPlayHost.exe"))
+param([string]$Output = (Join-Path $env:LOCALAPPDATA 'WiredCast\Build\1.0.0'),[switch]$UseReleaseBinaries,[string]$AirPlayHost=(Join-Path $PSScriptRoot "WiredCast.AirPlayHost.exe"))
 $ErrorActionPreference='Stop'
 New-Item -ItemType Directory -Force $Output | Out-Null
 $cache=Join-Path $env:LOCALAPPDATA 'WiredCast\Packages'
@@ -73,33 +73,44 @@ if($UseReleaseBinaries){
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if($UseReleaseBinaries){
     $manifest=Get-Content -LiteralPath "$PSScriptRoot\WiredCast.sha256" -Raw | ConvertFrom-Json
-    foreach($file in 'WiredCast.exe','WiredCast.UsbMode.exe','WiredCast.UsbDhcp.exe'){
+    foreach($file in 'WiredCast.exe','WiredCast.UsbMode.exe','WiredCast.UsbDhcp.exe','WiredCast.UsbSharing.exe'){
         if((Get-FileHash -LiteralPath "$PSScriptRoot\$file").Hash -ne $manifest.$file){throw "Unexpected release digest for $file"}
         Copy-Item -LiteralPath "$PSScriptRoot\$file" -Destination $Output -Force
     }
 }else{
-& $compiler /nologo /codepage:65001 /reference:System.Management.dll /reference:System.Web.Extensions.dll /target:winexe /platform:x64 /optimize+ "/out:$Output\WiredCast.exe" "$PSScriptRoot\src\WiredCast.cs" "$PSScriptRoot\src\Capture.cs" "$PSScriptRoot\src\NetworkStatus.cs" "$PSScriptRoot\src\Settings.cs" "$PSScriptRoot\src\Recovery.cs" "$PSScriptRoot\src\Bonjour.cs" "$PSScriptRoot\iPadKVM\FileShelf.cs" "$PSScriptRoot\iPadKVM\ScreenSession.cs"
+& $compiler /nologo /codepage:65001 /reference:System.Management.dll /reference:System.Web.Extensions.dll /reference:System.ServiceProcess.dll /target:winexe /platform:x64 /optimize+ "/out:$Output\WiredCast.exe" "$PSScriptRoot\src\WiredCast.cs" "$PSScriptRoot\src\Dashboard.cs" "$PSScriptRoot\src\UsbSharing.cs" "$PSScriptRoot\src\Capture.cs" "$PSScriptRoot\src\NetworkStatus.cs" "$PSScriptRoot\src\Settings.cs" "$PSScriptRoot\src\Recovery.cs" "$PSScriptRoot\src\Bonjour.cs" "$PSScriptRoot\kvm\FileShelf.cs" "$PSScriptRoot\kvm\ScreenSession.cs" "$PSScriptRoot\src\Version.cs"
 if($LASTEXITCODE){throw 'Compilation failed'}
-& $compiler /nologo /codepage:65001 /target:exe /platform:x64 /optimize+ "/out:$Output\WiredCast.UsbMode.exe" "$PSScriptRoot\src\ModeTool.cs" "$PSScriptRoot\src\UsbPort.cs"
+& $compiler /nologo /codepage:65001 /target:exe /platform:x64 /optimize+ "/out:$Output\WiredCast.UsbMode.exe" "$PSScriptRoot\src\ModeTool.cs" "$PSScriptRoot\src\UsbPort.cs" "$PSScriptRoot\src\Version.cs"
 if($LASTEXITCODE){throw 'USB mode tool compilation failed'}
-& $compiler /nologo /codepage:65001 /target:exe /platform:x64 /optimize+ "/out:$Output\WiredCast.UsbDhcp.exe" "$PSScriptRoot\src\UsbDhcp.cs"
+& $compiler /nologo /codepage:65001 /target:exe /platform:x64 /optimize+ "/out:$Output\WiredCast.UsbDhcp.exe" "$PSScriptRoot\src\UsbDhcp.cs" "$PSScriptRoot\src\Version.cs"
 if($LASTEXITCODE){throw 'USB DHCP helper compilation failed'}
+& $compiler /nologo /codepage:65001 /target:exe /platform:x64 /optimize+ /define:USB_SERVICE /reference:System.ServiceProcess.dll "/out:$Output\WiredCast.UsbSharing.exe" "$PSScriptRoot\src\UsbSharing.cs" "$PSScriptRoot\src\Version.cs"
+if($LASTEXITCODE){throw 'USB sharing service compilation failed'}
 }
-Copy-Item -LiteralPath "$PSScriptRoot\scripts\InternetMode.ps1","$PSScriptRoot\scripts\Share-Internet.ps1","$PSScriptRoot\scripts\UsbState.ps1","$PSScriptRoot\scripts\WinNat.ps1","$PSScriptRoot\README.md","$PSScriptRoot\scripts\Uninstall.ps1" -Destination $Output -Force
-foreach($folder in 'docs','iPadKVM\docs','iPadKVM\licenses'){
+Copy-Item -LiteralPath "$PSScriptRoot\scripts\InternetMode.ps1","$PSScriptRoot\scripts\Share-Internet.ps1","$PSScriptRoot\scripts\UsbState.ps1","$PSScriptRoot\scripts\UsbService.ps1","$PSScriptRoot\scripts\SignIn.ps1","$PSScriptRoot\scripts\WinNat.ps1","$PSScriptRoot\README.md","$PSScriptRoot\FEASIBILITY.md","$PSScriptRoot\EXTERNAL_DISPLAY_RESEARCH.md","$PSScriptRoot\scripts\Uninstall.ps1" -Destination $Output -Force
+foreach($folder in 'docs','kvm\docs','kvm\licenses'){
     $target=Join-Path $Output $folder
     New-Item -ItemType Directory -Force $target | Out-Null
     Copy-Item -Path "$PSScriptRoot\$folder\*" -Destination $target -Recurse -Force
 }
-$kvm=Join-Path $Output 'iPadKVM'
+$kvm=Join-Path $Output 'kvm'
 if($UseReleaseBinaries){
     New-Item -ItemType Directory -Force $kvm | Out-Null
-    foreach($entry in $manifest.iPadKVM.PSObject.Properties){
+    foreach($entry in $manifest.kvm.PSObject.Properties){
         $file=$entry.Name
-        if([IO.Path]::GetFileName($file) -ne $file -or (Get-FileHash -LiteralPath "$PSScriptRoot\iPadKVM\$file").Hash -ne $entry.Value){throw "Unexpected KVM digest for $file"}
-        Copy-Item -LiteralPath "$PSScriptRoot\iPadKVM\$file" -Destination $kvm -Force
+        if([IO.Path]::GetFileName($file) -ne $file -or (Get-FileHash -LiteralPath "$PSScriptRoot\kvm\$file").Hash -ne $entry.Value){throw "Unexpected KVM digest for $file"}
+        Copy-Item -LiteralPath "$PSScriptRoot\kvm\$file" -Destination $kvm -Force
     }
 }else{
-    & "$PSScriptRoot\iPadKVM\Build.ps1" -Output $kvm
+    & "$PSScriptRoot\kvm\Build.ps1" -Output $kvm
+    & "$PSScriptRoot\probe\Build.ps1" -Output $kvm
+}
+# Keep developer references beside the installed guide, without another runnable build.
+foreach($folder in 'src','kvm','probe','Tests','scripts'){
+    $target=Join-Path $Output "docs\source\$folder"
+    New-Item -ItemType Directory -Force $target | Out-Null
+    Get-ChildItem -LiteralPath "$PSScriptRoot\$folder" -File |
+        Where-Object { $_.Extension -in '.cs','.h','.patch','.py','.ps1' } |
+        Copy-Item -Destination $target -Force
 }
 Write-Host "Built $Output\WiredCast.exe"

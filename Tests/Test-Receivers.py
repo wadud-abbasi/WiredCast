@@ -68,7 +68,7 @@ def check_video():
                 if hit:
                     frames.append(int(hit[1]))
                     if len(frames) >= 2 and frames[-1] > frames[-2]:
-                        print("WiredCast preview advanced:", frames[-2:])
+                        print("Video frame count advanced:", frames[-2:])
                         return True
             time.sleep(0.25)
     print("No advancing preview counter in 35 seconds.")

@@ -1,26 +1,42 @@
 # How WiredCast receives an iPad screen
 
-The independent [iPadKVM process](../iPadKVM/docs/ARCHITECTURE.md) can use a live preview as a control surface or operate without mirroring. The receiver publishes only mode, dimensions and frame count on the active preview window. The companion owns Apple input sessions. It does not use the video capture mutex, change network sharing, or send keyboard events to the receiver.
+The independent [KVM process](../kvm/docs/ARCHITECTURE.md) can use the live picture as a control surface or operate without mirroring. The receiver publishes only mode, dimensions and frame count on the active window. The companion owns Apple input sessions. It does not use the video capture mutex, change network sharing, or send keyboard events to the receiver.
 
-WiredCast.exe owns the window, settings and two rendering surfaces. A single worker thread owns the native sessions and the USB capture mutex. The USB-C tab displays either AirPlay over USB Ethernet or direct USB capture. The LAN AirPlay tab displays mirroring through the existing network. UxPlay runs as a background child and sends decoded video and audio through its host. Opening WiredCast twice uses the existing receiver.
+WiredCast.exe owns the window, settings and two rendering surfaces. A single worker thread owns the native sessions and the USB capture mutex. The receiver automatically shows the active surface and names its route in the header. **Connection details** expands the network inventory. UxPlay runs as a background child and sends decoded video and audio through its host. Opening WiredCast twice uses the existing receiver.
 
 | Connection | Data path | Internet sharing |
 | --- | --- | --- |
-| USB-C or Thunderbolt carrying USB networking | UxPlay receives Screen Mirroring on the Apple USB Ethernet interface and displays it on the USB-C tab | Windows shares the selected upstream interface with the iPad |
+| USB-C or Thunderbolt carrying USB networking | UxPlay receives Screen Mirroring on the Apple USB Ethernet interface | Windows shares the selected upstream interface with the iPad |
 | USB-C or Thunderbolt carrying direct capture | The native session draws the USB capture stream in the preview | Direct capture uses the USB device in capture mode |
-| LAN, Wi-Fi or a hotspot without a USB cable | UxPlay receives Screen Mirroring on the local network and displays it on the LAN tab | The iPad keeps its existing internet connection |
+| LAN, Wi-Fi or a hotspot without a USB cable | UxPlay receives Screen Mirroring on the local network | The iPad keeps its existing internet connection |
+
+## Sign-in and KVM
+
+Setup registers a limited, interactive [logon task](https://learn.microsoft.com/en-us/powershell/module/scheduledtasks/new-scheduledtasktrigger) for the installing account. Windows may [delay ordinary startup items](https://learn.microsoft.com/en-us/windows/win32/setupapi/run-and-runonce-registry-keys). The task runs the installed receiver with `--background --fast-sign-in` and exits early if the matching Run entry is missing, disabled or unfamiliar. The regular launch path and the task share the same per-session mutex. Uninstall removes only the matching task.
+
+Receiver-owned KVM sessions share the WiredCast tray icon. With a saved automatic target, the receiver preloads KVM in standby. Only a mirror connection or explicit Start control activates the link. Screen Mirroring and device trust identify different endpoints. Check the mapping before sharing a screen.
+
+## Automatic USB sharing
+
+Setup can register **WiredCastUsbSharing** as a manual-start Windows service. The installing account can start the service and query its status. Configuration remains restricted to administrators and SYSTEM. The service verifies that the receiver runs from the installed path under the authorized account. It accepts a request identifier, process ID, upstream adapter GUID and a flag indicating whether direct capture was streaming. It constructs a fixed automatic USB network request and runs the installed script with the system copy of Windows PowerShell. It records the completed request under its service registry key and stops. The DHCP helper and cleanup watcher follow the lifetime of the receiver.
+
+The service and its cleanup watcher run the installed local scripts with RemoteSigned for those processes only. The service writes diagnostics and sharing state in %ProgramData%\WiredCast-Network. Manual changes retain per-user logs and the usual administrator prompt. A failed service request reports the failure without opening an automatic elevation prompt.
 
 ## Independent receivers
 
-The main window owns USB mode changes and local internet sharing. Each additional iPad starts a separate receiver process with a stable numbered AirPlay name and hardware address. This isolates the native receiver, which supports one stream per process. Additional receivers listen on the LAN. Screen N uses TCP ports 18000 + 10N through 18002 + 10N and UDP ports 18003 + 10N through 18005 + 10N. The primary keeps the original port set.
+At sign-in, the primary process starts with `--background`. A per-session event lets a normal launch raise the selected dashboard. The main process owns the ribbon and a permanent panel per device. Each secondary receiver creates a borderless child pane in its panel. Tab selection only changes panel visibility and the active KVM device number on the primary window. Each device can keep a separate window open while the main menu switches tabs. Only KVM settings and configuration dialogs block switching. Closing a background window returns its picture to its own tab without changing the current selection. Returning to the tray leaves the receiver active.
 
-Opening a preview window moves the existing tab control into a second form. The same child window remains attached to the decoder. Closing the separate window returns it to the original form. Each controller checks the receiver number, executable path, foreground window and actual panel at the pointer before sending input. The operator assigns the trusted device for each receiver because AirPlay and the control tunnel use different identities.
+KVM starts on a transition to live video when the tab has a saved trusted code and automatic control is enabled. The default for older settings is enabled. The controller checks discovery for that code, and the bridge checks the paired identity before streaming input. The AirPlay sender and the trusted device code must be matched by the user.
+
+The main window owns USB mode changes and local internet sharing. Each additional device starts a separate receiver process with a stable numbered AirPlay name and hardware address. This isolates the native receiver, which supports one stream per process. Additional receivers listen on the LAN. Screen N uses TCP ports 18000 + 10N through 18002 + 10N and UDP ports 18003 + 10N through 18005 + 10N. The primary keeps the original port set.
+
+Opening a separate window moves the existing rendering surfaces into a second form. Alt+Enter changes that form’s border and bounds. KVM routes the shortcut locally while it owns keyboard input. The same child window remains attached to the decoder. Closing the separate window returns it to the original form. Each controller checks the receiver number, executable path, foreground window and actual panel at the pointer before sending input. The operator assigns the trusted device for each receiver because AirPlay and the control tunnel use different identities.
 
 Device reservations prevent two controllers from arming the same iPad. The Windows clipboard is shared by one controller at a time. Secondary receivers have independent settings, clipboard markers, drop pipes and log files. The primary process owns the lifetime of the additional receivers.
 
 ## Connection decisions
 
-The installed app checks USB parents, interface state, gateway addresses and routing every five seconds. A supported cable attachment with a usable uplink requests the sharing helper once per attachment. In USB network mode the manager releases direct capture and starts the receiver on the USB-C preview. Direct capture requires an explicit selection. The iPad user initiates the AirPlay session. With direct capture selected, identical device IDs are collapsed and a single available iPad is selected automatically. Each new physical attachment gets its own retry budget.
+The installed app checks USB parents, interface state, gateway addresses and routing every five seconds and wakes on address changes. The receiver checks its new AirPlay process separately during startup. WinNAT tries a newly enumerated USB network adapter without resetting it a second time. If the iPad has not acquired a lease after eight seconds, the helper rolls back that session and makes one normal attempt with an adapter restart. A supported cable attachment with a usable uplink requests the sharing helper once per attachment. In USB network mode the manager releases direct capture and starts the receiver on the USB-C preview. Direct capture requires an explicit selection. The iPad user initiates the AirPlay session. With direct capture selected, identical device IDs are collapsed and a single available iPad is selected automatically. Each new physical attachment gets its own retry budget.
 
 Session recovery allows three retries after the initial attempt. A minute without new frames triggers the stall check. The host has a separate restart budget. A successful sustained connection, a material network change or an explicit retry can reopen the relevant budget. A Windows job object covers receiver child processes if the application exits unexpectedly. Diagnostics use a stable receiver identifier across launches.
 
@@ -40,7 +56,7 @@ The optional WinNAT trial chooses an unused private /24 after checking routes an
 
 | Location | Contents |
 | --- | --- |
-| `%ProgramFiles%\WiredCast\0.4.0` | Application, native runtimes, USB helper, GStreamer plugins, uninstaller and notices |
+| `%ProgramFiles%\WiredCast\1.0.0` | Application, native runtimes, USB helper, GStreamer plugins, uninstaller and notices |
 | `%LocalAppData%\WiredCast` | Build downloads, GStreamer cache, connection history and capture logs |
 | `%ProgramData%\WiredCast\sharing.json` | IDs of the interfaces selected by WiredCast for sharing |
 | `HKCU\Software\WiredCast` | Per-user video, sound, receiver and connection preferences |

@@ -7,7 +7,6 @@ using System.Security.Principal;
 using System.Windows.Forms;
 
 [assembly:AssemblyProduct("WiredCast Setup")]
-[assembly:AssemblyFileVersion("0.4.0.0")]
 internal static class Setup
 {
     [STAThread]
@@ -17,13 +16,27 @@ internal static class Setup
         try
         {
             bool verify = args.Length == 1 && args[0] == "--verify";
-            if (args.Length != 0 && !verify)
+            bool sharing = args.Length == 1 && args[0] == "--usb-sharing";
+            bool standard = args.Length == 1 && args[0] == "--standard";
+            if (args.Length != 0 && !verify && !sharing && !standard)
                 return 2;
+            if (args.Length == 0)
+            {
+                var choice = MessageBox.Show(
+                    "Install the on-demand USB sharing service?\r\n\r\n" +
+                    "Yes lets the Windows account approving setup connect automatically without repeated " +
+                    "administrator prompts. The service runs only during USB network setup.\r\n\r\n" +
+                    "No keeps approval for each connection and removes the service if already installed.",
+                    "WiredCast USB sharing", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                if (choice == DialogResult.Cancel)
+                    return 2;
+                sharing = choice == DialogResult.Yes;
+            }
             if (!verify &&
                 !new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
             {
                 var elevation =
-                    new ProcessStartInfo(Application.ExecutablePath) { Verb = "runas", UseShellExecute = true };
+                    new ProcessStartInfo(Application.ExecutablePath, sharing ? "--usb-sharing" : "--standard") { Verb = "runas", UseShellExecute = true };
                 using (var admin = Process.Start(elevation))
                 {
                     admin.WaitForExit();
@@ -42,8 +55,9 @@ internal static class Setup
                 zip.ExtractToDirectory(staging);
             }
             string package = Path.Combine(staging, "WiredCast");
-            foreach (var file in new[] { "Install.ps1", "Build.ps1", "WiredCast.exe", @"iPadKVM\iPadKVM.exe",
-                                         @"iPadKVM\Setup-Transport.ps1", @"scripts\Host.sha256",
+            foreach (var file in new[] { "Install.ps1", "Build.ps1", "WiredCast.exe", @"kvm\KVM.exe",
+                                         @"kvm\Setup-Transport.ps1", @"scripts\Host.sha256",
+                                         "WiredCast.UsbSharing.exe", @"scripts\UsbService.ps1",
                                          "WiredCast.AirPlayHost.exe" })
             {
                 if (!File.Exists(Path.Combine(package, file)))
@@ -53,8 +67,8 @@ internal static class Setup
                 return 0;
             string shell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
             var start =
-                new ProcessStartInfo(shell, "-NoProfile -File \"" + Path.Combine(package, "Install.ps1") +
-                                                "\"") { WorkingDirectory = package, UseShellExecute = false,
+                new ProcessStartInfo(shell, "-NoProfile -ExecutionPolicy RemoteSigned -File \"" + Path.Combine(package, "Install.ps1") +
+                                                "\"" + (sharing ? " -EnableUsbService" : " -DisableUsbService")) { WorkingDirectory = package, UseShellExecute = false,
                                                           CreateNoWindow = true, RedirectStandardError = true };
             using (var child = Process.Start(start))
             {
@@ -64,12 +78,14 @@ internal static class Setup
                     throw new InvalidOperationException(
                         String.IsNullOrWhiteSpace(error) ? "Installation failed." : error);
             }
+            Directory.Delete(staging, true);
+            staging = null;
             MessageBox.Show("WiredCast is installed. Open WiredCast from Start.", "WiredCast setup");
             return 0;
         }
         catch (Exception e)
         {
-            if (args.Length == 0)
+            if (args.Length == 0 || args[0] != "--verify")
                 MessageBox.Show(e.Message, "WiredCast setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }

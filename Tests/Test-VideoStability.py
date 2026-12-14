@@ -1,4 +1,4 @@
-"""Follow newly rendered frames from a running WiredCast preview for 15 minutes."""
+"""Follow newly rendered frames from an active WiredCast connection for 15 minutes."""
 import argparse
 import os
 from pathlib import Path

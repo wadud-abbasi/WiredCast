@@ -1,4 +1,4 @@
 *.exe
 *.zip
-iPadKVM/bin/
+kvm/bin/
 __pycache__/

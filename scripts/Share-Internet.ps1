@@ -1,10 +1,12 @@
 param([switch]$Off,[string]$UpstreamId="",[switch]$RepairForwarding,[switch]$PauseForNat)
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\UsbState.ps1"
-$stateDir=Join-Path $env:ProgramData 'WiredCast'
+$stateDir=Join-Path $env:ProgramData 'WiredCast-Network'
+Open-WiredCastStateDirectory $stateDir
+$legacy=Join-Path $env:ProgramData 'WiredCast\sharing.json'
 $stateFile=Join-Path $stateDir 'sharing.json'
 function Trace-Ics([string]$message){
-    $logs=Join-Path $env:LOCALAPPDATA 'WiredCast\Logs'
+    $logs=if([Security.Principal.WindowsIdentity]::GetCurrent().IsSystem){$stateDir}else{Join-Path $env:LOCALAPPDATA 'WiredCast\Logs'}
     New-Item -ItemType Directory -Force $logs | Out-Null
     Add-Content -LiteralPath (Join-Path $logs 'mode.log') -Value ("{0:o} [ICS {1}] {2}" -f (Get-Date),$PID,$message)
 }
@@ -115,11 +117,20 @@ function Undo-Sharing($saved){
     }
     foreach($id in $saved.Stale){Restore-PrivateFlag $id}
     if(Test-Path $stateFile){Remove-Item -LiteralPath $stateFile}
+    # Remove the previous release's status snapshot only during a matching undo.
+    if((Test-Path -LiteralPath $legacy -PathType Leaf) -and
+       !((Get-Item -LiteralPath (Split-Path $legacy)).Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+       !((Get-Item -LiteralPath $legacy).Attributes -band [IO.FileAttributes]::ReparsePoint)){
+        $previous=Get-Content -LiteralPath $legacy -Raw | ConvertFrom-Json
+        if($previous.PrivateId -eq $saved.PrivateId -and $previous.PublicId -eq $saved.PublicId){
+            Remove-Item -LiteralPath $legacy
+        }
+    }
     Remove-Item -LiteralPath $journal
 }
 if($Off){
     if(Test-Path $journal){Undo-Sharing ((Get-ItemProperty $journal).Transaction | ConvertFrom-Json)}
-    elseif(Test-Path $stateFile){throw 'Legacy sharing state exists. Restore it with the originating installed version.'}
+    elseif((Test-Path $stateFile) -or (Test-Path -LiteralPath $legacy)){throw 'Legacy sharing state exists. Restore it with the originating installed version.'}
     return
 }
 $map=Read-Roles
@@ -184,7 +195,7 @@ if($resume){
     if(!$saved.SetPrivate -and $privateOn){throw 'The existing ICS pair requires repair by its original owner.'}
     Trace-Ics 'Restoring forwarding on the reconnected USB interface with the original rollback journal'
 }elseif($PauseForNat){throw 'No WiredCast ICS transaction to suspend.'}
-elseif(Test-Path $stateFile){throw 'Legacy sharing state exists. Restore it with the originating installed version.'}
+elseif((Test-Path $stateFile) -or (Test-Path -LiteralPath $legacy)){throw 'Legacy sharing state exists. Restore it with the originating installed version.'}
 $scope=(Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters').ScopeAddress
 if(!$scope){$scope='192.168.137.1'}
 $manual=@(Get-NetIPAddress -InterfaceIndex $private.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object PrefixOrigin -eq Manual)

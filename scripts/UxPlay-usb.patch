@@ -98,3 +98,16 @@ index 1ac3049..1598e0b 100644
  
          socklen = sizeof(*sinptr);
          ret = bind(server_fd, (struct sockaddr *)sinptr, socklen);
+diff --git a/renderers/video_renderer.c b/renderers/video_renderer.c
+--- a/renderers/video_renderer.c
++++ b/renderers/video_renderer.c
+@@ -22,3 +22,4 @@
+ #include <gst/gst.h>
+ #include <gst/app/gstappsrc.h>
++#include "WiredCastY4m.h"
+ #include "video_renderer.h"
+@@ -423,3 +424,4 @@
+             g_assert (renderer_type[i]->pipeline);
++            wiredcast_track_format(renderer_type[i]->pipeline);
+             GstClock *clock = gst_system_clock_obtain();
+             g_object_set(clock, "clock-type", GST_CLOCK_TYPE_REALTIME, NULL);

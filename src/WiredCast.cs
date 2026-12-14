@@ -7,13 +7,15 @@ using System.Threading;
 using System.Windows.Forms;
 using System.Runtime.InteropServices;
 
-internal sealed class WiredCast : Form
+[assembly: System.Reflection.AssemblyProduct("WiredCast")]
+
+internal sealed partial class WiredCast : Form
 {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern bool SetProp(IntPtr handle, string key, IntPtr value);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern IntPtr GetProp(IntPtr handle, string key);
-    readonly FileShelf shelf = new FileShelf();
+    readonly FileShelf shelf;
     static bool InPicture(Panel panel, Point cursor)
     {
         if (!panel.Visible || !panel.IsHandleCreated || GetProp(panel.Handle, "WiredCast.Mode") == IntPtr.Zero)
@@ -30,7 +32,7 @@ internal sealed class WiredCast : Form
     }
     string MirroringSteps()
     {
-        return "Connect your iPad\r\n\r\n1. Open Control Center on the iPad.\r\n" +
+        return "Connect your device\r\n\r\n1. Open Control Center on the device.\r\n" +
                "2. Tap Screen Mirroring.\r\n3. Select " + ScreenSession.ReceiverName(settings.Options.Name) +
                ".";
     }
@@ -40,17 +42,26 @@ internal sealed class WiredCast : Form
         if (!panel.IsHandleCreated)
             return;
         var h = panel.Handle;
+        if (receiver != null && receiver.Active && (int)GetProp(h, "WiredCast.Mode") == mode &&
+            (int)GetProp(h, "WiredCast.Width") == receiver.PictureWidth &&
+            (int)GetProp(h, "WiredCast.Height") == receiver.PictureHeight)
+        {
+            // Do not invalidate the surface for every frame counter update.
+            SetProp(h, "WiredCast.Frames", (IntPtr)(long)receiver.PictureFrames);
+            return;
+        }
         SetProp(h, "WiredCast.Mode", IntPtr.Zero);
         var waiting = panel.Controls[0];
         waiting.Visible = receiver == null || !receiver.Active;
         if (waiting.Visible)
         {
-            waiting.Text = mode == 2 ? "Direct USB capture\r\n\r\n1. Connect and unlock the iPad.\r\n2. " +
-                                           "Trust this PC on the iPad."
+            waiting.Text = mode == 2 ? "Direct USB capture\r\n\r\n1. Connect and unlock the device.\r\n2. " +
+                                           "Trust this PC on the device."
                                      : MirroringSteps();
         }
         if (receiver == null || !receiver.Active)
             return;
+        PictureChanged(new Size(receiver.PictureWidth, receiver.PictureHeight));
         SetProp(h, "WiredCast.Width", (IntPtr)receiver.PictureWidth);
         SetProp(h, "WiredCast.Height", (IntPtr)receiver.PictureHeight);
         SetProp(h, "WiredCast.Frames", (IntPtr)(long)receiver.PictureFrames);
@@ -62,24 +73,188 @@ internal sealed class WiredCast : Form
         new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 54, Padding = new Padding(6),
                               WrapContents = false, AutoScroll = true };
     readonly Panel line = new Panel { Dock = DockStyle.Bottom, Height = 34, Padding = new Padding(7, 0, 0, 0) };
-    readonly Button detach = new Button { Text = "Open preview window", AutoSize = true };
-    readonly Button add = new Button { Text = "Add iPad…", AutoSize = true };
+    readonly Button detach = new Button { Text = "Open in another window", AutoSize = true };
+    readonly Button add = new Button { Text = "Add device", AutoSize = true };
     readonly Label placeholder =
         new Label { Dock = DockStyle.Fill, ForeColor = Color.White, BackColor = Color.FromArgb(29, 36, 46),
                     TextAlign = ContentAlignment.MiddleCenter, Visible = false };
     readonly System.Collections.Generic.Dictionary<int, Process> children =
         new System.Collections.Generic.Dictionary<int, Process>();
-    Form popout;
+    DeviceWindow popout;
+    Size picture;
+
+    internal void PictureChanged(Size size)
+    {
+        if (size.Width < 2 || size.Height < 2 || picture == size)
+            return;
+        bool turned = picture.IsEmpty || (picture.Width > picture.Height) != (size.Width > size.Height);
+        picture = size;
+        if (turned && popout != null)
+            popout.FitOrientation(size);
+    }
+
+    // A separate owned window sits above the native Direct3D surface.
+    // Layered, transparent hit testing lets pointer input reach the picture.
+    internal sealed class WindowHint : Form
+    {
+        readonly Form preview;
+        readonly Stopwatch elapsed = new Stopwatch();
+        readonly System.Windows.Forms.Timer clock = new System.Windows.Forms.Timer { Interval = 25 };
+        const string Caption = "Alt+Enter for full screen";
+        internal WindowHint(Form owner, Font controlFont)
+        {
+            preview = owner;
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            Font = controlFont;
+            BackColor = Color.FromArgb(255, 247, 180);
+            ForeColor = Color.Black;
+            DoubleBuffered = true;
+            Opacity = .99;
+            clock.Tick += delegate
+            {
+                double alpha = Alpha(elapsed.ElapsedMilliseconds);
+                if (alpha <= 0)
+                    Close();
+                else if (alpha < .99)
+                    Opacity = alpha;
+            };
+        }
+
+        internal static double Alpha(long ms)
+        {
+            return Math.Min(1, Math.Max(0, (3250 - ms) / 750.0));
+        }
+        protected override bool ShowWithoutActivation { get { return true; } }
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ExStyle |= 0x08000000 | 0x00080000 | 0x00000020 | 0x00000080;
+                return cp;
+            }
+        }
+        internal void Present()
+        {
+            preview.LocationChanged += PositionHint;
+            preview.ClientSizeChanged += PositionHint;
+            PositionHint(null, EventArgs.Empty);
+            Show(preview);
+            elapsed.Start();
+            clock.Start();
+        }
+        void PositionHint(object sender, EventArgs e)
+        {
+            if (preview.WindowState == FormWindowState.Minimized || preview.IsDisposed)
+                return;
+            Rectangle box = preview.RectangleToScreen(preview.ClientRectangle);
+            Size text = TextRenderer.MeasureText(Caption, Font, Size.Empty, TextFormatFlags.NoPadding);
+            int margin = Math.Max(10, text.Height * 2 / 3);
+            int pad = Math.Max(1, text.Height / 10);
+            Size size = new Size(text.Width + 6 * pad, text.Height + 2 * pad + 2);
+            Bounds = new Rectangle(box.Left + margin, box.Bottom - size.Height - margin, size.Width, size.Height);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var box = ClientRectangle;
+            ControlPaint.DrawBorder(e.Graphics, box, Color.Black, ButtonBorderStyle.Solid);
+            TextRenderer.DrawText(e.Graphics, Caption, Font, box, ForeColor,
+                                  TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                clock.Dispose();
+                preview.LocationChanged -= PositionHint;
+                preview.ClientSizeChanged -= PositionHint;
+            }
+            base.Dispose(disposing);
+        }
+    }
+
+    sealed class DeviceWindow : Form
+    {
+        Rectangle previous;
+        FormWindowState previousState;
+        bool full;
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            SetProp(Handle, "WiredCast.KVM", (IntPtr)ScreenSession.Number);
+            SetProp(Handle, "WiredCast.Preview", (IntPtr)(full ? 2 : 1));
+        }
+        internal void FitOrientation(Size video)
+        {
+            if (full || WindowState != FormWindowState.Normal || video.IsEmpty)
+                return;
+            // Keep the centre and long edge where the user placed them.
+            // Never rotate the pixels again. The device sends upright frames.
+            var work = Screen.FromControl(this).WorkingArea;
+            var border = Size - ClientSize;
+            double scale = Math.Min(Math.Max(ClientSize.Width, ClientSize.Height) /
+                                        (double)Math.Max(video.Width, video.Height),
+                                    Math.Min((work.Width - border.Width) / (double)video.Width,
+                                             (work.Height - border.Height) / (double)video.Height));
+            int w = Math.Max(MinimumSize.Width, (int)Math.Round(video.Width * scale) + border.Width);
+            int h = Math.Max(MinimumSize.Height, (int)Math.Round(video.Height * scale) + border.Height);
+            Bounds = new Rectangle(Math.Max(work.Left, Math.Min(work.Right - w, Left + (Width - w) / 2)),
+                                   Math.Max(work.Top, Math.Min(work.Bottom - h, Top + (Height - h) / 2)), w, h);
+        }
+        internal void Toggle()
+        {
+            if (!full)
+            {
+                var monitor = Screen.FromControl(this).Bounds;
+                previousState = WindowState;
+                previous = previousState == FormWindowState.Normal ? Bounds : RestoreBounds;
+                WindowState = FormWindowState.Normal;
+                FormBorderStyle = FormBorderStyle.None;
+                Bounds = monitor;
+            }
+            else
+            {
+                WindowState = FormWindowState.Normal;
+                FormBorderStyle = FormBorderStyle.Sizable;
+                Bounds = previous;
+                WindowState = previousState;
+            }
+            full = !full;
+            SetProp(Handle, "WiredCast.Preview", (IntPtr)(full ? 2 : 1));
+        }
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == (Keys.Alt | Keys.Enter) || (full && keyData == Keys.Escape))
+            {
+                if ((msg.LParam.ToInt64() & (1L << 30)) == 0)
+                    Toggle();
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+        protected override void WndProc(ref Message msg)
+        {
+            if (msg.Msg == ScreenSession.TogglePreview)
+            {
+                if (ActiveForm == this && (msg.WParam == IntPtr.Zero || full))
+                    Toggle();
+                return;
+            }
+            base.WndProc(ref msg);
+        }
+    }
 
     void FitPreview()
     {
-        if (ScreenSession.Extra)
+        // The active transport selects the surface. The tabs are not route selectors.
+        if (popout == null)
             FitPicture(viewport.ClientSize);
-        else
-            views.Bounds = viewport.ClientRectangle;
     }
 
-    void OpenPreview()
+    void ToggleWindow()
     {
         if (popout != null)
         {
@@ -87,7 +262,7 @@ internal sealed class WiredCast : Form
             return;
         }
         var window =
-            new Form { Text = ScreenSession.ReceiverName(settings.Options.Name) + "  ·  Live preview",
+            new DeviceWindow { Text = ScreenSession.ReceiverName(settings.Options.Name) + "  ·  Window",
                        ClientSize = new Size(900, 625), MinimumSize = new Size(320, 240),
                        BackColor = Color.Black, StartPosition = FormStartPosition.CenterScreen };
         popout = window;
@@ -97,8 +272,10 @@ internal sealed class WiredCast : Form
             // The decoder and the USB sharing owner remain alive throughout.
             viewport.Controls.Add(views);
             placeholder.Visible = false;
-            detach.Text = "Open preview window";
+            detach.Text = "Open in another window";
             popout = null;
+            if (trayEnabled && !quitting && !closing && (Embedded || selectedSlot == 1))
+                Present();
             FitPreview();
         };
         window.Resize += delegate
@@ -107,17 +284,27 @@ internal sealed class WiredCast : Form
                 FitPicture(window.ClientSize);
         };
         window.Show();
-        SetProp(window.Handle, "WiredCast.KVM", (IntPtr)ScreenSession.Number);
         window.Controls.Add(views);
+        window.FitOrientation(picture);
+        if (slot > 1)
+        {
+            var work = Screen.FromControl(window).WorkingArea;
+            int offset = (slot - 1) * SystemInformation.CaptionHeight;
+            window.Location = new Point(Math.Max(work.Left, Math.Min(work.Right - window.Width, window.Left + offset)),
+                                        Math.Max(work.Top, Math.Min(work.Bottom - window.Height, window.Top + offset)));
+        }
         FitPicture(window.ClientSize);
         placeholder.Text =
-            "Preview opened in a separate window.\r\nClose it or select Return preview to bring it back.";
+            "Your device is open in another window.\r\nClose that window or select Show preview here.";
         placeholder.Visible = true;
-        detach.Text = "Return preview";
+        detach.Text = "Show preview here";
         window.Activate();
+        new WindowHint(window, Font).Present();
     }
     void FitPicture(Size area)
     {
+        if (area.Width <= 0 || area.Height <= 0)
+            return;
         var page = views.DisplayRectangle;
         views.Bounds = new Rectangle(-page.X, -page.Y, area.Width + views.Width - page.Width,
                                      area.Height + views.Height - page.Height);
@@ -134,23 +321,29 @@ internal sealed class WiredCast : Form
                     continue;
                 previous.Dispose();
                 children.Remove(number);
+                windows.Remove(number);
+                ForgetPane(number);
             }
             try
             {
+                CreatePane(number);
                 children[number] = Process.Start(
                     new ProcessStartInfo(Application.ExecutablePath,
                                          "--screen " + number + " --owner " +
-                                             Process.GetCurrentProcess().Id) { UseShellExecute = false });
+                                             Process.GetCurrentProcess().Id + " --background") { UseShellExecute = false });
+                pending = number;
+                add.Enabled = false;
             }
             catch (Exception e)
             {
-                MessageBox.Show(this, e.Message, "Add iPad");
+                ForgetPane(number);
+                MessageBox.Show(this, e.Message, "Add device");
             }
             return;
         }
         MessageBox.Show(this,
-                        "Close a preview before adding another iPad. Up to eight receivers can run at once.",
-                        "Add iPad");
+                        "Remove a device before adding another. Up to eight receivers can run at once.",
+                        "Add device");
     }
 
     readonly Panel usbSurface = new Panel { BackColor = Color.Black, Dock = DockStyle.Fill };
@@ -167,7 +360,9 @@ internal sealed class WiredCast : Form
     string usbStatus = "Starting USB capture", lanStatus = "Starting AirPlay";
     bool selecting;
     volatile string modeNotice = "";
-    readonly TextBox network = new TextBox { Dock = DockStyle.Top,
+    readonly Label route = new Label { Dock = DockStyle.Fill, Padding = new Padding(9, 7, 4, 0),
+                                      AutoEllipsis = true, Text = "Checking connection…" };
+    readonly TextBox network = new TextBox { Dock = DockStyle.Top, Visible = false,
                                              Height = 105,
                                              Multiline = true,
                                              ReadOnly = true,
@@ -196,81 +391,48 @@ internal sealed class WiredCast : Form
         if (ScreenSession.Extra)
             return false;
         string expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                                       "WiredCast", "0.4.0");
+                                       "WiredCast", "1.0.0");
         return String.Equals(AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar),
                              expected, StringComparison.OrdinalIgnoreCase);
     }
-    readonly Button enableIpad = new Button { Text = "Enable iPad…", AutoSize = true, Visible = false };
-    readonly Button testLink = new Button { Text = "Test link…", AutoSize = true };
-    volatile string linkSummary = "";
-    static Tuple<string, double[]> MeasureLink()
+    readonly Button enableIpad = new Button { Text = "Enable device…", AutoSize = true, Visible = false };
+    void PublishVideoTier()
     {
-        string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "iPadKVM", "ipadbridge.exe");
-        var start = new ProcessStartInfo(path, "test-link") { UseShellExecute = false, CreateNoWindow = true,
-                                                              RedirectStandardOutput = true,
-                                                              RedirectStandardError = true };
-        using (var p = Process.Start(start))
-        {
-            var output = p.StandardOutput.ReadToEndAsync();
-            var errors = p.StandardError.ReadToEndAsync();
-            if (!p.WaitForExit(49000))
-            {
-                p.Kill();
-                throw new TimeoutException("The iPad did not respond to the speed test.");
-            }
-            var speed = output.Result.Split('\n').FirstOrDefault(s => s.StartsWith("SPEED "));
-            if (p.ExitCode != 0 || speed == null)
-            {
-                string error = output.Result.Split('\n').LastOrDefault(s => s.StartsWith("ERROR "));
-                throw new IOException(error ?? (errors.Result.Trim() == ""
-                                                    ? "Speed test failed. Check the iPadKVM connection."
-                                                    : errors.Result.Trim()));
-            }
-            var rates = speed.Trim()
-                            .Split(' ')
-                            .Skip(1)
-                            .Select(s => double.Parse(s, System.Globalization.CultureInfo.InvariantCulture))
-                            .ToArray();
-            if (rates.Length != 3 || rates.Any(x => !(x > 0 && x < 1000000)))
-                throw new IOException("Invalid speed test result.");
-            var route = output.Result.Split('\n').FirstOrDefault(s => s.StartsWith("ROUTE "));
-            return Tuple.Create(route == null ? "KVM" : route.Substring(6).Trim(), rates);
-        }
+        int value = settings.Size == Settings.Sizes[0] && settings.Fps == 30 ? 1 :
+                    settings.Size == Settings.Sizes[1] && settings.Fps == 60 ? 2 : 3;
+        SetProp(Handle, "WiredCast.VideoTier", (IntPtr)value);
     }
-    async void TestLink()
+
+    bool reviewing;
+    void ReviewVideo(int tier)
     {
-        testLink.Enabled = false;
-        testLink.Text = "Testing…";
+        if (closing || reviewing || ScreenSession.Extra || tier < 0 || tier >= Settings.Sizes.Length)
+            return;
+        if (settings.Size == Settings.Sizes[tier] && settings.Fps == (tier == 0 ? 30 : 60))
+            return;
+        reviewing = true;
         try
         {
-            var measurement = await System.Threading.Tasks.Task.Run((Func<Tuple<string, double[]>>)MeasureLink);
-            var rates = measurement.Item2;
-            if (closing || IsDisposed)
-                return;
-            int tier = Settings.QualityFor(rates[2]);
+            if (WindowState == FormWindowState.Minimized)
+                WindowState = FormWindowState.Normal;
+            Activate();
             int fps = tier == 0 ? 30 : 60;
             string size = Settings.Sizes[tier];
-            linkSummary = String.Format("{0} link test   {1:0.0} Mbps to iPad · {2:0.0} Mbps from iPad",
-                                        measurement.Item1, rates[0], rates[1]);
-            string msg = linkSummary + "\r\n\r\nRecommended AirPlay request   " + size + " at " + fps +
-                         " fps\r\n" +
-                         ("This receiver supports H.264 up to 1080p. AirPlay can use a different route from " +
-                          "iPadKVM. The iPad chooses the actual resolution and bitrate.");
-            if (settings.Size == size && settings.Fps == fps)
-            {
-                MessageBox.Show(this, msg + "\r\n\r\nThis request is already active.", "Test link");
-                return;
-            }
+            string msg = "Recommended AirPlay request   " + size + " at " + fps +
+                         " fps\r\nAirPlay may use a different route. The device chooses the final bitrate.";
             if (MessageBox.Show(this,
                                 msg + ("\r\n\r\nApply and restart AirPlay? You may need to select WiredCast " +
-                                       "again on the iPad."),
+                                       "again on the device."),
                                 "Test link", MessageBoxButtons.YesNo) == DialogResult.Yes)
             {
                 var updated = Settings.Load();
                 updated.Size = size;
+                if (!updated.LinkedRatio.IsEmpty)
+                    Settings.TryResolution(size, out updated.LinkedRatio);
                 updated.Fps = fps;
                 updated.Save();
                 settings = updated;
+                PublishVideoTier();
                 Interlocked.Exchange(ref retryLan, 1);
                 wake.Set();
             }
@@ -282,23 +444,28 @@ internal sealed class WiredCast : Form
         }
         finally
         {
-            if (!IsDisposed)
-            {
-                testLink.Enabled = true;
-                testLink.Text = "Test link…";
-            }
+            reviewing = false;
         }
     }
     int modeRequest;
-    void CompleteModeChange(Process task, int mode)
+    void CompleteModeChange(int mode, Func<bool> run, bool service)
     {
-        using (task)
+        bool ok = false;
+        try
         {
-            task.WaitForExit();
-            bool ok = task.ExitCode == 0;
-            modeNotice = ok ? "USB mode applied" : "Could not change USB mode. See mode.log in WiredCast Logs.";
-            Interlocked.Exchange(ref refreshNetwork, 1);
+            ok = run();
+            modeNotice = ok ? "USB connection ready" :
+                service ? @"USB sharing failed. See %ProgramData%\WiredCast-Network\mode.log." :
+                          "Could not change USB mode. See mode.log in WiredCast Logs.";
+        }
+        catch (Exception e)
+        {
+            modeNotice = "USB connection failed. " + e.Message;
+        }
+        finally
+        {
             changingMode = false;
+            Interlocked.Exchange(ref refreshNetwork, 1);
             if (!closing && mode == 2 && ok)
             {
                 BeginInvoke((Action)delegate {
@@ -314,7 +481,7 @@ internal sealed class WiredCast : Form
     {
         if (changingMode)
             return;
-        modeNotice = mode == 3 ? "Enabling the iPad in Windows" : "Switching USB mode";
+        modeNotice = mode == 3 ? "Enabling the device in Windows" : "Switching USB mode";
         if (mode == 1 || mode == 4 || mode == 5)
             selected = Transport.Cable;
         if (mode == 2)
@@ -328,6 +495,7 @@ internal sealed class WiredCast : Form
     WiredCast(bool pauseUsb, bool directOnly) : this(pauseUsb, directOnly, Settings.Load(), true) {}
     internal WiredCast(bool pauseUsb, bool directOnly, Settings initial, bool startReceivers)
     {
+        shelf = new FileShelf(watchClipboard: startReceivers);
         settings = initial;
         if (directOnly)
             selected = Transport.Direct;
@@ -357,41 +525,28 @@ internal sealed class WiredCast : Form
         }
         detach.Click += delegate
         {
-            OpenPreview();
+            windowPending = false;
+            ToggleWindow();
         };
         add.Click += delegate
         {
-            AddReceiver();
+            RequestDevice();
         };
-        Text = ScreenSession.ReceiverName(settings.Options.Name) + "  ·  " +
-               (ScreenSession.Extra ? "LAN preview" : "Receiver");
+        Text = "WiredCast";
         if (ScreenSession.Extra)
         {
             selected = Transport.Lan;
             views.SelectedIndex = 1;
             network.Visible = false;
-            ClientSize = new Size(870, 625);
+            route.Text = "AirPlay over LAN    ·    USB video and internet sharing belong to Device 1.";
         }
-        var control = new Button { Text = "iPadKVM settings…", AutoSize = true };
-        control.Click += delegate
+        var control = new Button { Text = "KVM settings…", AutoSize = true };
+        control.Click += delegate { OpenKvm(false); };
+        var remove = new Button { Text = "Remove device", AutoSize = true };
+        remove.Click += delegate
         {
-            try
-            {
-                var path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "iPadKVM", "iPadKVM.exe");
-                if (!File.Exists(path))
-                    path =
-                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                                     @"WiredCast\iPadKVM\App\iPadKVM.exe");
-                if (!File.Exists(path))
-                    throw new FileNotFoundException("Install the iPadKVM companion included with WiredCast.");
-                Process.Start(
-                    new ProcessStartInfo(path, "tray --screen " + ScreenSession.Number + " --owner " +
-                                                   Process.GetCurrentProcess().Id) { UseShellExecute = false });
-            }
-            catch (Exception e)
-            {
-                MessageBox.Show(this, e.Message, "iPadKVM");
-            }
+            if (CanLeave())
+                Quit();
         };
         var retry = new Button { Text = "Retry", AutoSize = true };
         driver.Click += delegate
@@ -445,20 +600,21 @@ internal sealed class WiredCast : Form
                 wake.Set();
             status.Text = usb ? usbStatus : lanStatus;
         };
-        var advanced = new Button { Text = "Settings…", AutoSize = true };
+        var advanced = new Button { Text = "Receiver settings…", AutoSize = true };
         advanced.Click += delegate
         {
             var updated = Settings.Edit(this, settings);
             if (updated != null)
             {
                 settings = updated;
-                Text = ScreenSession.ReceiverName(updated.Options.Name) + "  ·  Receiver";
+                PublishVideoTier();
+                Text = "WiredCast";
                 Interlocked.Exchange(ref retryUsb, 1);
                 Interlocked.Exchange(ref retryLan, 1);
                 wake.Set();
             }
         };
-        var modeButton = new Button { Text = "USB mode…", AutoSize = true };
+        var modeButton = new Button { Text = "USB connection…", AutoSize = true };
         var menu = new ContextMenuStrip();
         menu.Items.Add("Automatic connection", null, delegate {
             selected = Transport.Automatic;
@@ -477,16 +633,12 @@ internal sealed class WiredCast : Form
             menu.Show(modeButton, 0, modeButton.Height);
         };
         MinimumSize = new Size(850, 420);
-        testLink.Click += delegate
-        {
-            TestLink();
-        };
         shelf.Bind(usbSurface, p => InPicture(usbSurface, p));
         shelf.Bind(lanSurface, p => InPicture(lanSurface, p));
         bar.Controls.AddRange(ScreenSession.Extra
-                                  ? new Control[] { control, detach, shelf, retry }
-                                  : new Control[] { control, detach, add, shelf, testLink, modeButton, advanced,
-                                                    retry, enableIpad, enableUsb, devices, driver });
+                                  ? new Control[] { detach, add, control, retry, shelf, remove }
+                                  : new Control[] { detach, add, control, advanced, modeButton, retry,
+                                                    enableIpad, enableUsb, devices, driver, shelf });
         devices.Visible = enableUsb.Visible = driver.Visible = selected == Transport.Direct;
         status.Text = "Waiting for the first video frame.";
         viewport.Controls.Add(placeholder);
@@ -496,38 +648,53 @@ internal sealed class WiredCast : Form
             if (popout == null)
                 FitPreview();
         };
-        Controls.Add(viewport);
-        Controls.Add(network);
-        Controls.Add(bar);
-        line.Controls.Add(status);
-        Controls.Add(line);
-        Shown += delegate
+        body.Controls.Add(viewport);
+        body.Controls.Add(network);
+        if (!ScreenSession.Extra)
         {
-            SetProp(Handle, "WiredCast.KVM", (IntPtr)ScreenSession.Number);
-            FitPreview();
-            if (!startReceivers)
-                return;
-            // Create both HWNDs on the UI thread before starting native capture.
-            IntPtr usb = usbSurface.Handle, lan = lanSurface.Handle;
-            worker = new Thread(delegate() { Run(usb, lan); }) { Name = "Receivers", IsBackground = true };
-            worker.Start();
+            var header = new Panel { Dock = DockStyle.Top, Height = 38, Padding = new Padding(2, 2, 8, 2) };
+            var details = new Button { Text = "Connection details", AutoSize = true, Dock = DockStyle.Right };
+            details.Click += delegate
+            {
+                network.Visible = !network.Visible;
+                details.Text = network.Visible ? "Hide details" : "Connection details";
+            };
+            header.Controls.Add(route);
+            header.Controls.Add(details);
+            body.Controls.Add(header);
+        }
+        else
+        {
+            route.Dock = DockStyle.Top;
+            route.Height = 36;
+            body.Controls.Add(route);
+        }
+        body.Controls.Add(bar);
+        line.Controls.Add(status);
+        body.Controls.Add(line);
+        ConfigureRibbon();
+        Shown += delegate {
+            dashboardOpened = true;
+            InitializeSession(startReceivers);
+            Interlocked.Exchange(ref refreshNetwork, 1);
+            wake.Set();
         };
         FormClosing += delegate(object sender, FormClosingEventArgs e)
         {
+            if (!quitting && trayEnabled && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                Hide();
+                return;
+            }
+            quitting = true;
             if (popout != null)
                 popout.Close();
-            foreach (var receiver in children.Values)
-            {
-                try
-                {
-                    if (!receiver.HasExited)
-                        receiver.CloseMainWindow();
-                }
-                catch (InvalidOperationException)
-                {
-                }
-            }
-            if (finished || worker == null)
+            CloseGroup();
+            if (worker == null)
+                return;
+            System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= OnAddressChange;
+            if (finished)
                 return;
             e.Cancel = true;
             closing = true;
@@ -536,8 +703,23 @@ internal sealed class WiredCast : Form
             wake.Set();
         };
     }
+    void OnAddressChange(object sender, EventArgs e)
+    {
+        if (closing || changingMode)
+            return;
+        Interlocked.Exchange(ref refreshNetwork, 1);
+        wake.Set();
+    }
+
     protected override void WndProc(ref Message message)
     {
+        if (HandleDeviceMessage(ref message))
+            return;
+        if (message.Msg == ScreenSession.RecommendVideo)
+        {
+            ReviewVideo(unchecked((int)message.WParam.ToInt64()));
+            return;
+        }
         const int powerBroadcast = 0x218, resumeAutomatic = 18;
         if (message.Msg == powerBroadcast && message.WParam.ToInt32() == resumeAutomatic && !closing)
         {
@@ -552,13 +734,15 @@ internal sealed class WiredCast : Form
         public string Id { get; set; }
         public string Name { get; set; }
     }
-    void UpdateUi(string usb, string lan, Choice[] choices, int page, string header)
+    void UpdateUi(string usb, string lan, Choice[] choices, int page, string header, string summary = null)
     {
         if (closing)
             return;
         BeginInvoke((Action)delegate {
             if (closing)
                 return;
+            if (ScreenSession.Extra && summary != null)
+                summary += "    ·    USB video is reserved for Device 1.";
             usbStatus = usb;
             lanStatus = lan;
             if (page >= 0 && views.SelectedIndex != page)
@@ -577,6 +761,8 @@ internal sealed class WiredCast : Form
                           (selected == Transport.Automatic &&
                            settings.Options.Cable == CableBehavior.DirectCaptureOnly && page == 0);
             devices.Visible = enableUsb.Visible = driver.Visible = direct;
+            if (summary != null && route.Text != summary)
+                route.Text = summary;
             if (header != null && network.Text != header)
                 network.Text = header;
             status.Text = views.SelectedIndex == 0 ? usb : lan;
@@ -678,6 +864,7 @@ internal sealed class WiredCast : Form
                 bool child = true, wasReady = false, hadCable = false;
                 NetworkStatus net = null;
                 DateTime nextCheck = DateTime.MinValue;
+                double nextEngineCheck = 0;
                 while (!closing)
                 {
                     if (Interlocked.Exchange(ref retryUsb, 0) != 0)
@@ -696,6 +883,13 @@ internal sealed class WiredCast : Form
                         binding = null;
                         try
                         {
+                            if (mode == 5 && Installed() && UsbSharing.Enabled())
+                            {
+                                var upstream = settings.Options.UpstreamId();
+                                ThreadPool.QueueUserWorkItem(_ => CompleteModeChange(
+                                    mode, () => UsbSharing.Connect(upstream, streaming), true));
+                                continue;
+                            }
                             string script =
                                 Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "InternetMode.ps1");
                             string routing = mode == 4 ? "WinNAT" : mode == 5 ? "Auto" : "ICS";
@@ -710,8 +904,13 @@ internal sealed class WiredCast : Form
                                 UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden
                             };
                             var task = Process.Start(start);
-                            ThreadPool.QueueUserWorkItem(
-                                _ => CompleteModeChange(task, mode));
+                            ThreadPool.QueueUserWorkItem(_ => CompleteModeChange(mode, delegate {
+                                using (task)
+                                {
+                                    task.WaitForExit();
+                                    return task.ExitCode == 0;
+                                }
+                            }, false));
                         }
                         catch (Exception e)
                         {
@@ -727,7 +926,7 @@ internal sealed class WiredCast : Form
                     if (Interlocked.Exchange(ref refreshNetwork, 0) != 0 || DateTime.UtcNow >= nextCheck)
                     {
                         net = NetworkStatus.Read();
-                        nextCheck = DateTime.UtcNow.AddSeconds(5);
+                        nextCheck = DateTime.UtcNow.AddSeconds(!net.Known || (net.UsbLink && net.UsbIPv4 == null) ? 1 : 5);
                         bool disabled = net.IpadDisabled;
                         BeginInvoke((Action)delegate {
                             enableIpad.Visible = disabled;
@@ -742,7 +941,7 @@ internal sealed class WiredCast : Form
                                 restart = true;
                         }
                         previousSignature = net.Signature;
-                        child = EngineRunning();
+                        nextEngineCheck = 0;
                         if (net.Known && !changingMode)
                         {
                             bool connected = net.Attached || net.UsbLink;
@@ -768,7 +967,8 @@ internal sealed class WiredCast : Form
                                                (selected == Transport.Cable ||
                                                 options.Cable == CableBehavior.ShareInternetAndMirror);
                         }
-                        if (net.Known && allowAutomaticMode && cableNeedsRepair && !automaticAttempt &&
+                        if (net.Known && allowAutomaticMode && (dashboardOpened || UsbSharing.Enabled()) &&
+                            cableNeedsRepair && !automaticAttempt &&
                             !changingMode && net.HasUplink)
                         {
                             automaticAttempt = true;
@@ -787,7 +987,7 @@ internal sealed class WiredCast : Form
                     if (transport == Transport.Automatic)
                     {
                         if (!net.Known || net.Attached || net.UsbLink || changingMode ||
-                            missingSince != 0 && now - missingSince < 15)
+                            missingSince != 0 && now - missingSince < 3)
                             transport = options.Cable == CableBehavior.DirectCaptureOnly ? Transport.Direct
                                                                                          : Transport.Cable;
                         else
@@ -820,6 +1020,14 @@ internal sealed class WiredCast : Form
                         binding = desired;
                         launched = now;
                         child = false;
+                        nextEngineCheck = now + .1;
+                    }
+                    // Engine readiness used to wait for the next five-second
+                    // network inventory. Probe the new process independently.
+                    if (receive && lanError == null && now >= nextEngineCheck)
+                    {
+                        child = EngineRunning();
+                        nextEngineCheck = now + (child ? 5 : .25);
                     }
                     if (receive && child)
                         discovery.Poll(ScreenSession.ReceiverName(options.Name), index, now,
@@ -852,6 +1060,8 @@ internal sealed class WiredCast : Form
                             lan.Reset();
                             NativeCapture.im_wireless_receiver_stop();
                             lanError = StartAirPlay();
+                            child = false;
+                            nextEngineCheck = now + .1;
                             launched = now;
                             discovery.Dispose();
                             discovery = new Discovery();
@@ -870,13 +1080,11 @@ internal sealed class WiredCast : Form
                     string usbText = usb.Message;
                     if (net.UsbLink)
                         usbText =
-                            "USB is carrying Ethernet. Choose " + options.Name + " in iPad Screen Mirroring.";
+                            "USB is carrying Ethernet. Choose " + options.Name + " in Screen Mirroring.";
                     if (net.IpadDisabled && usb.Choices.Length == 0)
                         usbText =
-                            "Windows reports Code 22. Select Enable iPad… and approve the Windows prompt.";
-                    string protocol = lan.Active   ? (cable ? "AirPlay over USB-C" : "LAN AirPlay")
-                                      : usb.Active ? "Direct USB"
-                                                   : "No active video";
+                            "Windows reports Code 22. Select Enable device… and approve the Windows prompt.";
+                    string protocol = direct ? "Direct USB" : cable ? "AirPlay over USB-C" : "AirPlay over LAN";
                     string device = lan.Active ? lan.DeviceLabel : usb.DeviceLabel;
                     string health = protocol + " · " + discovery.Status + " · " +
                                     (child ? "receiver running" : "receiver absent");
@@ -888,15 +1096,15 @@ internal sealed class WiredCast : Form
                     }
                     if (options.Logging == LogDetail.Verbose && now - lastVerbose > 15)
                     {
-                        ConnectionLog.Write("Preview " + protocol + ", USB retries " + usb.Retries +
+                        ConnectionLog.Write("Video " + protocol + ", USB retries " + usb.Retries +
                                             ", host retries " + hostRetry.Attempts);
                         lastVerbose = now;
                     }
-                    string header = "Receiver    " + ScreenSession.ReceiverName(options.Name) + "    ·    " +
-                                    protocol + (lan.Active || usb.Active ? "    ·    " + device : "") +
-                                    Environment.NewLine + net.Text +
-                                    (linkSummary == "" ? "" : Environment.NewLine + linkSummary) +
-                                    (modeNotice == "" ? "" : Environment.NewLine + modeNotice);
+                    string summary = ScreenSession.ReceiverName(options.Name) + "    ·    " + protocol +
+                                     (lan.Active || usb.Active ? "    ·    " + device : "") +
+                                     (cable && net.SharingConfigured ? "    ·    Internet sharing ready" : "") +
+                                     (modeNotice == "" ? "" : "    ·    " + modeNotice);
+                    string header = net.Text;
                     if (options.Logging == LogDetail.Verbose)
                         header += Environment.NewLine + discovery.Status + "    ·    Retries    USB " +
                                   usb.Retries + "    AirPlay " + hostRetry.Attempts + "    Stream " +
@@ -911,17 +1119,20 @@ internal sealed class WiredCast : Form
                                             inputMode == 3 || changingMode ? null : active);
                         PublishInputSurface(lanSurface, inputMode,
                                             inputMode != 3 || changingMode ? null : active);
+                        ObserveMirror(!changingMode && active.Active);
                     });
                     if (cable)
-                        usbText = net.UsbIPv4 == null ? "Waiting for the iPad USB Ethernet address" : info;
+                        usbText = net.UsbIPv4 == null ? "Waiting for the USB Ethernet address" : info;
                     UpdateUi(usbText, info,
                              usb.Choices
                                  .Select(d => new Choice { Id = d.id, Name = String.IsNullOrWhiteSpace(d.name)
                                                                                  ? "Apple USB device"
                                                                                  : d.name })
                                  .ToArray(),
-                             page, header);
-                    wake.WaitOne(900);
+                             page, header, summary);
+                    // Sample frame progress promptly for input freshness and rotation.
+                    // Video itself is rendered independently by the native decoder.
+                    wake.WaitOne(active.Active ? 95 : receive ? 180 : 650);
                 }
             }
         }
@@ -949,24 +1160,48 @@ internal sealed class WiredCast : Form
     static void Main(string[] args)
     {
         SetProcessDpiAwarenessContext((IntPtr)(-4));
+        if (args.Contains("--fast-sign-in") && !new StartupEntry(Application.ExecutablePath).AllowSignIn())
+            return;
+        ReceiverJob.WaitForPrevious(args);
         ScreenSession.Configure(args);
         bool first;
         using (var guard = new Mutex(true, @"Local\WiredCast.Launcher" + ScreenSession.Suffix, out first))
         {
             if (!first)
+            {
+                if (!args.Contains("--background"))
+                    WakeDashboard();
                 return;
+            }
             // A side-by-side build can reuse the installed AirPlay firewall rules.
             if (!ScreenSession.Extra && args.Contains("--installed-airplay"))
             {
                 var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                                             @"WiredCast\0.4.0\AirPlay\iPhoneMirror.UxPlayHost.exe");
+                                             @"WiredCast\1.0.0\AirPlay\iPhoneMirror.UxPlayHost.exe");
                 if (File.Exists(installed))
                     HostPath = installed;
             }
+            ConnectionLog.Write(args.Contains("--fast-sign-in") ? "Starting at sign-in (scheduled task)." :
+                                args.Contains("--background") ? "Starting in the background." : "Opening the main menu.");
             ReceiverJob.Attach();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new WiredCast(args.Contains("--no-usb"), args.Contains("--direct")));
+            ScreenSession.MigrateUserFiles();
+            using (var form = new WiredCast(args.Contains("--no-usb"), args.Contains("--direct")))
+            {
+                if (args.Contains("--background"))
+                {
+                    form.InitializeSession(true);
+                    ScreenSession.RunHidden(form);
+                }
+                else
+                    Application.Run(form);
+                if (form.restartRequested)
+                {
+                    try { ReceiverJob.Restart(Application.ExecutablePath, !form.dashboardOpened); }
+                    catch (Exception e) { MessageBox.Show(e.Message, "Restart WiredCast"); }
+                }
+            }
         }
     }
 }

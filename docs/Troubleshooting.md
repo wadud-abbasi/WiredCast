@@ -2,11 +2,16 @@
 
 | Main-page observation | What to check |
 | --- | --- |
+| Alt+Enter does nothing | Choose **Open in another window** first. Activate the separate window, then press **Alt+Enter**. Use **Esc** to return to windowed mode. |
+| Pointer feels late | Use **Mirrored picture** on the matching iPad. On **Connection**, choose 500 Hz for the shortest motion interval. The timing line measures input dispatch. It excludes video encoding, decoding and display refresh. |
+| Link test is missing | Open **KVM settings…**, choose **Clipboard**, then **Test link…**. Select an iPad on **Connection** first. |
+| Repeated administrator prompt on USB | In the latest setup, choose **Yes** for **WiredCast USB sharing**. Use the same Windows account to install and open WiredCast. Select **Automatic connection** under **USB connection…**. Explicit changes to drivers and USB modes still require approval. |
+| USB service is stopped | Normal between requests. If automatic sharing fails, check %ProgramData%\WiredCast-Network\mode.log and select **Retry**. |
 | USB driver Code 22 | Choose **Enable iPad…** and approve the Windows prompt. This operation targets the iPad alone and preserves its mode configuration. |
-| USB driver Code 10 | Windows detected the iPad and could not start its driver. In **USB mode…**, select **Return to direct USB capture** to restore the saved configuration. Check the child interfaces as well as the composite parent. |
+| USB driver Code 10 | Windows detected the iPad and could not start its driver. In **USB connection…**, select **Return to direct USB capture** to restore the saved configuration. Check the child interfaces as well as the composite parent. |
 | iPad absent | Complete any iPadOS update and unlock the device. Accept **Trust This Computer** if the iPad offers it. Windows can retain disconnected device entries from earlier ports. |
-| USB network detected, preview empty | Choose the receiver from **Screen Mirroring** in **Control Center** on the iPad. Look in the USB-C tab. |
-| Screen Mirroring connects and closes within seconds | If the capture log reports non-H.264 video or a missing multi-codec feature, open **Settings…**, select **1920x1080** and choose **Apply** and select WiredCast again on the iPad. This restarts the video receiver while keeping the USB internet-sharing session alive. |
+| USB network detected, preview empty | Choose the receiver from **Screen Mirroring** in **Control Center** on the iPad. Check the route in the header and open **Connection details** to check the USB address. |
+| Screen Mirroring connects and closes within seconds | If the capture log reports non-H.264 video or a missing multi-codec feature, open **Receiver settings…** and set **Width** to **1920** and **Height** to **1080**. Choose **Apply**, then select WiredCast again on the iPad. This restarts the video receiver while keeping the USB internet-sharing session alive. |
 | Bonjour missing | Check the actual interface shown in the header. A response on a WSL or VirtualBox interface does not establish discovery on Wi-Fi or USB. Campus networks can restrict multicast or communication between clients. |
 | Sharing error `0x80040201` | Windows reported an unsuccessful ICS event notification. Check the actual public and private sharing roles, then the USB adapter's IPv4 address. WiredCast retries and verifies the roles. An unchanged role means that sharing failed. |
 | Host internet works, iPad internet unknown | Turn off alternate internet paths on the iPad and request a fresh page in Safari. A Windows default route, USB address or receiver response alone cannot verify this. |
@@ -26,7 +31,7 @@ Run these commands in the source folder or extracted setup ZIP.
 
 ```powershell
 .\Tests\Test-Regression.ps1
-python Tests\Test-AirPlayDecoder.py "$env:ProgramFiles\WiredCast\0.4.0\AirPlay" --require-gpu
+python Tests\Test-AirPlayDecoder.py "$env:ProgramFiles\WiredCast\1.0.0\AirPlay" --require-gpu
 python Tests\Test-Receivers.py --interface "Wi-Fi" --discovery-only
 python Tests\Test-Receivers.py --interface "Wi-Fi"
 python Tests\Test-VideoStability.py --minutes 15

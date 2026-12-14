@@ -225,9 +225,40 @@ internal static class ReceiverJob
     static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
     [DllImport("kernel32.dll")]
     static extern bool CloseHandle(IntPtr handle);
+    static IntPtr job;
+
+    // Run only after all capture workers have stopped. The replacement must
+    // outlive this launcher's kill-on-close job, unlike its receiver children.
+    internal static void Restart(string executable, bool hidden)
+    {
+        var limits = new Extended();
+        limits.basic.flags = 0x2000 | 0x1000; // KILL_ON_JOB_CLOSE | SILENT_BREAKAWAY_OK
+        if (job != IntPtr.Zero && !SetInformationJobObject(job, 9, ref limits, Marshal.SizeOf(typeof(Extended))))
+            throw new System.ComponentModel.Win32Exception();
+        string args = "--restart-from " + Process.GetCurrentProcess().Id + (hidden ? " --background" : "");
+        using (Process.Start(new ProcessStartInfo(executable, args) {
+            UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(executable)
+        })) {}
+    }
+
+    internal static void WaitForPrevious(string[] args)
+    {
+        int index = Array.IndexOf(args, "--restart-from"), id;
+        if (index < 0 || index + 1 >= args.Length || !int.TryParse(args[index + 1], out id))
+            return;
+        try
+        {
+            using (var previous = Process.GetProcessById(id))
+                if (previous.ProcessName == "WiredCast")
+                    previous.WaitForExit(12000);
+        }
+        catch (ArgumentException) {}
+        catch (InvalidOperationException) {}
+    }
+
     public static void Attach()
     {
-        var job = CreateJobObject(IntPtr.Zero, null);
+        job = CreateJobObject(IntPtr.Zero, null);
         var limits = new Extended();
         limits.basic.flags = 0x2000;
         if (job != IntPtr.Zero &&
@@ -236,6 +267,7 @@ internal static class ReceiverJob
             return; // OS closes the handle on exit.
         if (job != IntPtr.Zero)
             CloseHandle(job);
+        job = IntPtr.Zero;
         ConnectionLog.Write("Windows could not attach receiver lifetime protection.");
     }
 }

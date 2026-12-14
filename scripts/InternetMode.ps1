@@ -3,12 +3,16 @@ $ErrorActionPreference='Stop'
 . "$PSScriptRoot\UsbState.ps1"
 $backup='HKLM:\SOFTWARE\WiredCast\UsbMode'
 $logDir=Join-Path $env:LOCALAPPDATA 'WiredCast\Logs'
+if([Security.Principal.WindowsIdentity]::GetCurrent().IsSystem){
+    $logDir=Join-Path $env:ProgramData 'WiredCast-Network'
+    Open-WiredCastStateDirectory $logDir
+}
 $session=[guid]::NewGuid().ToString('N').Substring(0,8)
 function Trace-Step([string]$message){
     New-Item -ItemType Directory -Force $logDir | Out-Null
     Add-Content -LiteralPath (Join-Path $logDir 'mode.log') -Value ("{0:o} [{1}] {2} {3}" -f (Get-Date),$session,$Mode,$message)
 }
-function Start-Routing {
+function Start-Routing([switch]$FreshAdapter) {
     if($Mode -eq 'Link'){Trace-Step 'USB link ready for independent routing diagnostics';return}
     $journal='HKLM:\SOFTWARE\WiredCast\Sharing'
     $stateFile="$env:ProgramData\WiredCast-Network\winnat.json"
@@ -34,7 +38,7 @@ function Start-Routing {
         try{
             if(@(Get-NetNat).Count -or (Get-HnsNetwork | Where-Object Type -eq NAT)){throw 'Preserving existing NAT.'}
             if($resumeIcs){& "$PSScriptRoot\Share-Internet.ps1" -PauseForNat -UpstreamId $UpstreamId}
-            & "$PSScriptRoot\WinNat.ps1" -Action Start -OwnerPid $OwnerPid -UpstreamId $UpstreamId
+            & "$PSScriptRoot\WinNat.ps1" -Action Start -OwnerPid $OwnerPid -UpstreamId $UpstreamId -FreshAdapter:$FreshAdapter
             if($resumeIcs){New-ItemProperty $journal PreferredNat -Value $pair -PropertyType String -Force | Out-Null}
         }catch{
             Trace-Step "WinNAT failed: $($_.Exception.Message)"
@@ -133,14 +137,18 @@ function Restore-ParentFilter($bindings,$name){
     }
 }
 function Restart-Target($d){
-    $location=(Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName DEVPKEY_Device_LocationInfo).Data
-    $parent=(Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName DEVPKEY_Device_Parent).Data
-    $driver=(Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName DEVPKEY_Device_Driver).Data
+    $identity=@{}
+    foreach($prop in Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName DEVPKEY_Device_LocationInfo,DEVPKEY_Device_Parent,DEVPKEY_Device_Driver){
+        $identity[$prop.KeyName]=$prop.Data
+    }
+    $location=$identity.DEVPKEY_Device_LocationInfo
+    $parent=$identity.DEVPKEY_Device_Parent
+    $driver=$identity.DEVPKEY_Device_Driver
     if ($d.Problem -eq 'CM_PROB_DISABLED'){throw 'The iPad is disabled. Use Enable iPad before changing USB mode.'}
     Trace-Step "Restart requested for selected composite parent"
     & pnputil.exe /restart-device $d.InstanceId | Out-Null
     if($LASTEXITCODE -ne 0){
-        if($location -notmatch '^Port_#(\d+)\.Hub_#\d+$'){throw 'Windows could not identify the individual iPad port.'}
+        if(!$parent -or !$driver -or $location -notmatch '^Port_#(\d+)\.Hub_#\d+$'){throw 'Windows could not identify the individual iPad port.'}
         Trace-Step "PnP restart returned $LASTEXITCODE. Cycling verified port."
         & "$PSScriptRoot\WiredCast.UsbMode.exe" cycle-port $parent ([int]$Matches[1]) $driver
         if($LASTEXITCODE){throw 'Windows could not restart the iPad or cycle its verified USB port.'}
@@ -188,7 +196,7 @@ try{
             if($Mode -eq 'Restore'){Forget-State}
             else{Remove-ItemProperty $backup -Name AttemptValues,UpperAttempt -ErrorAction SilentlyContinue}
         }
-        Write-Host 'Select USB-C and enable USB capture in WiredCast.'
+        Write-Host 'Enable USB capture in WiredCast.'
     }else{
         $nic=Get-NetAdapter | Where-Object {$_.Status -eq 'Up' -and $_.PnPDeviceID -match '^USB\\VID_05AC&PID_12AB.+&CDC_0D&MI_02\\'}
         if($nic){
@@ -247,7 +255,7 @@ try{
                 $armed=$false
                 $last=''
                 do{
-                    Start-Sleep -Milliseconds 650
+                    Start-Sleep -Milliseconds 250
                     $adapter=Get-NetAdapter -IncludeHidden | Where-Object {$_.PnPDeviceID -match '^USB\\VID_05AC&PID_12AB.+&CDC_0D&MI_02\\' -and $_.Status -notin 'Not Present','Unknown' -and $_.Status}
                     $parentState=Get-PnpDevice -InstanceId $d.InstanceId -PresentOnly -ErrorAction SilentlyContinue
                     $status="$($parentState.Problem) / $($adapter.Status)"
@@ -262,7 +270,7 @@ try{
                 }while(!$nic -and (Get-Date) -lt $end)
                 if(!$nic -or !$armed){throw 'The USB Ethernet driver did not start.'}
                 Trace-Step "USB Ethernet up on $($nic.Name), ifIndex $($nic.ifIndex)"
-                Start-Routing
+                Start-Routing -FreshAdapter
                 Remove-ItemProperty $backup UpperAttempt -ErrorAction SilentlyContinue
                 Remove-ItemProperty $backup AttemptValues
             }catch{
@@ -282,7 +290,6 @@ try{
 }catch{
     $reason=$_.Exception.Message
     [Console]::Error.WriteLine($reason)
-    $logDir=Join-Path $env:LOCALAPPDATA 'WiredCast\Logs'
     New-Item -ItemType Directory -Force $logDir | Out-Null
     Add-Content -LiteralPath (Join-Path $logDir 'mode.log') -Value ("{0:o} {1} failed: {2}" -f (Get-Date),$Mode,$reason)
     exit 1

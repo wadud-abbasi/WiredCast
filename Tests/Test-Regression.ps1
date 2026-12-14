@@ -23,7 +23,7 @@ try {
     if(!$rejected){throw 'Array-valued registry property type accepted.'}
     Write-Host 'PASS typed driver snapshot restore, second restore, and invalid kind rejection'
     $compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-    & $compiler /nologo /codepage:65001 /platform:x64 /main:ReceiverRegression /reference:System.Web.Extensions.dll /reference:System.Management.dll "/out:$exe" "$root\src\Settings.cs" "$root\src\Recovery.cs" "$root\src\Bonjour.cs" "$root\src\Capture.cs" "$root\Tests\ReceiverRegression.cs" "$root\Tests\DhcpRegression.cs" "$root\src\UsbDhcp.cs" "$root\src\WiredCast.cs" "$root\src\NetworkStatus.cs" "$root\iPadKVM\FileShelf.cs" "$root\iPadKVM\ScreenSession.cs"
+    & $compiler /nologo /codepage:65001 /platform:x64 /main:ReceiverRegression /reference:System.Web.Extensions.dll /reference:System.Management.dll /reference:System.ServiceProcess.dll "/out:$exe" "$root\src\Settings.cs" "$root\src\Recovery.cs" "$root\src\Bonjour.cs" "$root\src\Capture.cs" "$root\Tests\ReceiverRegression.cs" "$root\Tests\DhcpRegression.cs" "$root\src\UsbDhcp.cs" "$root\src\WiredCast.cs" "$root\src\Dashboard.cs" "$root\src\UsbSharing.cs" "$root\src\NetworkStatus.cs" "$root\kvm\FileShelf.cs" "$root\kvm\ScreenSession.cs" "$root\src\Version.cs"
     if($LASTEXITCODE){throw 'Could not compile receiver regression tests.'}
     & $exe
     if($LASTEXITCODE){throw 'Receiver regressions failed.'}

@@ -1,5 +1,18 @@
 # Validation record
 
+## 1.0.0
+
+| Area | Evidence and scope |
+| --- | --- |
+| Windows receiver | The regression suite passed, including driver-state restoration. The panel harness rendered 14 screenshots from Windows forms using sample settings. It exercises device switching, window ownership and startup without using a private screen image. |
+| Startup | The tray and standby forms stayed hidden in the harness. The shared menu delivered Stop to the managed KVM form. The logon task test checks the limited interactive definition in memory. A real sign-in after installation remains unverified. |
+| Rotation | The 1.0 Windows runtime decoded all 48 synthetic frames across four successive frame sizes in each of avdec_h264, decodebin and d3d11h264dec. This tests the decoder separately from live AirPlay. |
+| KVM | 54 simulated C# checks and 25 Python tests passed. The earlier physical USB trial confirmed automatic control on connection. The Messages document-paste change has offline coverage only. App support for pasted attachments varies. |
+| Display diagnostics | 10 offline tests passed. On an M3 iPad Air two developer outputs showed the same apps. No independent desktop appeared. |
+| Scope | One physical USB device and additional LAN listeners were exercised during development. Simultaneous physical streams on several devices, iPhone compatibility across models and an elevated 1.0 upgrade on a clean PC remain unverified. |
+
+[Release notes](Release-1.0.md) · [Build and test commands](Build.md)
+
 ## 0.4.0 release candidate
 
 | Area | Observed result |

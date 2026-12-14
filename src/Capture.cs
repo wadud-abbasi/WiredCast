@@ -286,7 +286,7 @@ internal sealed class Receiver : IDisposable
             attempted = null;
             retry.Reset();
             DeviceLabel = "Unknown";
-            Message = lan ? "Waiting for iPad Screen Mirroring" : "Connect and unlock your iPad";
+            Message = lan ? "Waiting for Screen Mirroring" : "Connect and unlock your device";
             return;
         }
         var selected = Array.Find(available, d => d.id == preferred);
@@ -340,10 +340,10 @@ internal sealed class Receiver : IDisposable
         if (rc != 0 || session == 0)
         {
             Stop();
-            Message = "Could not open preview (" + rc + "). Select Retry.";
+            Message = "Could not start video (" + rc + "). Select Retry.";
             return;
         }
-        Message = "Starting preview…";
+        Message = "Starting video…";
     }
     public int Retries
     {

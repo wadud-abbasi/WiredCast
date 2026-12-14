@@ -18,6 +18,9 @@ try {
     if((git -C $source rev-parse HEAD) -ne $commit){throw 'Unexpected UxPlay revision.'}
     git -C $source apply --index "$PSScriptRoot\UxPlay-usb.patch"
     if($LASTEXITCODE){throw 'Could not apply USB binding patch.'}
+    Copy-Item -LiteralPath "$PSScriptRoot\WiredCastY4m.h" -Destination "$source\renderers\WiredCastY4m.h"
+    git -C $source add -- renderers/WiredCastY4m.h
+    if($LASTEXITCODE){throw 'Could not include rotation support in the UxPlay source archive.'}
     & $compiler -S $source -B "$source\build" -G Ninja -DNO_MARCH_NATIVE=ON -DCMAKE_BUILD_TYPE=Release "-DOPENSSL_INCLUDE_DIR=$OpenSsl/include" "-DLIB_EAY=$OpenSsl/lib/libcrypto.dll.a" '-DCMAKE_EXE_LINKER_FLAGS=-static-libgcc -static-libstdc++'
     if($LASTEXITCODE){throw 'UxPlay configuration failed.'}
     & $compiler --build "$source\build" -j 8

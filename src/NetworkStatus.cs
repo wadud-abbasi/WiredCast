@@ -28,7 +28,7 @@ internal sealed class NetworkStatus
         return ip == null ? null : ip.ToString().Split('%')[0];
     }
     public bool IpadDisabled;
-    public string Driver = "No supported USB iPad detected";
+    public string Driver = "No supported USB device detected";
     public string Signature = "";
     public string Text;
     static string Type(NetworkInterface n)
@@ -80,7 +80,7 @@ internal sealed class NetworkStatus
                 if (id.StartsWith(@"USB\VID_05AC&PID_12AB&") && id.Contains(@"&CDC_0D&MI_02\"))
                 {
                     if (usbIndex >= 0)
-                        throw new InvalidOperationException("Multiple active iPad USB adapters.");
+                        throw new InvalidOperationException("Multiple active Apple USB adapters.");
                     usbIndex = Convert.ToInt32(row["InterfaceIndex"]);
                 }
                 row.Dispose();
@@ -98,7 +98,7 @@ internal sealed class NetworkStatus
                 int code = Convert.ToInt32(row["ConfigManagerErrorCode"]);
                 result.IpadDisabled = code == 22;
                 result.Driver = code == 0 ? "Apple composite driver ready"
-                                          : "iPad USB driver Code " + code + (code == 22 ? " (disabled)" : "");
+                                          : "Apple USB driver Code " + code + (code == 22 ? " (disabled)" : "");
             }
             uint best;
             GetBestInterface(0x01010101, out best);
@@ -131,7 +131,7 @@ internal sealed class NetworkStatus
             }
             result.UsbLink = client != null;
             result.DiscoveryIndex = client != null ? (uint)usbIndex : best;
-            string label = "No iPad network link detected";
+            string label = "No device network link detected";
             if (client != null)
             {
                 result.UsbIPv4 = Address(client, false);
@@ -140,7 +140,8 @@ internal sealed class NetworkStatus
                 string natId;
                 bool usingNat =
                     nat != null && nat.TryGetValue("PrivateId", out natId) && SameId(client.Id, natId);
-                var config = usingNat ? nat : Sharing("WiredCast", "sharing.json");
+                var config = usingNat ? nat : (Sharing("WiredCast-Network", "sharing.json") ??
+                                               Sharing("WiredCast", "sharing.json"));
                 string privateId, publicId;
                 NetworkInterface upstream = null;
                 if (config != null && config.TryGetValue("PrivateId", out privateId) &&
@@ -195,7 +196,7 @@ internal sealed class NetworkStatus
                     peers.Add(address.ToString());
                 }
                 label +=
-                    " · Possible iPad address    " + (peers.Count == 0 ? "Unknown" : String.Join(", ", peers));
+                    " · Possible device address    " + (peers.Count == 0 ? "Unknown" : String.Join(", ", peers));
             }
             result.Known = true;
             result.HasUplink = local.Count > 0;

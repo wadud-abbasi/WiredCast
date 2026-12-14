@@ -1,4 +1,4 @@
-param([ValidateSet('Start','Watch','Stop')]$Action='Start',[int]$OwnerPid,[string]$UpstreamId='')
+param([ValidateSet('Start','Watch','Stop')]$Action='Start',[int]$OwnerPid,[string]$UpstreamId='',[switch]$FreshAdapter)
 $ErrorActionPreference='Stop'
 $dir=Join-Path $env:ProgramData 'WiredCast-Network'
 $state=Join-Path $dir 'winnat.json'
@@ -7,27 +7,7 @@ $name='WiredCast-iPad'
 $rule='WiredCast-Private-DHCP'
 $helper=Join-Path $PSScriptRoot 'WiredCast.UsbDhcp.exe'
 $apple='^USB\\VID_05AC&PID_12AB.+&CDC_0D&MI_02\\'
-function Open-StateDirectory {
-    $trusted=@('S-1-5-32-544','S-1-5-18')
-    if(!(Test-Path -LiteralPath $dir)){
-        $acl=New-Object Security.AccessControl.DirectorySecurity
-        $acl.SetAccessRuleProtection($true,$false)
-        $acl.SetOwner([Security.Principal.SecurityIdentifier]$trusted[0])
-        foreach($id in ($trusted+'S-1-5-32-545')){
-            $rights=if($id -in $trusted){'FullControl'}else{'ReadAndExecute'}
-            $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]$id,$rights,'ContainerInherit,ObjectInherit','None','Allow'))
-        }
-        [IO.Directory]::CreateDirectory($dir,$acl) | Out-Null
-    }
-    $item=Get-Item -LiteralPath $dir -Force
-    $acl=$item.GetAccessControl()
-    if(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or !$acl.AreAccessRulesProtected -or
-       $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin $trusted){throw 'Unexpected routing state directory permissions.'}
-    foreach($entry in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
-        if($entry.IdentityReference.Value -notin $trusted -and
-            ($entry.FileSystemRights -band [Security.AccessControl.FileSystemRights]'Write,Delete,DeleteSubdirectoriesAndFiles,ChangePermissions,TakeOwnership')){throw 'Routing state is writable outside the administrator account.'}
-    }
-}
+. "$PSScriptRoot\UsbState.ps1"
 function Save-StateFile($data){
     $tmp=Join-Path $dir ([guid]::NewGuid().ToString('N')+'.tmp')
     try{
@@ -76,7 +56,7 @@ function Remove-OwnedNat([string]$ExpectedSession){
     Remove-Item -LiteralPath $state
 }
 if($Action -eq 'Stop' -and !(Test-Path -LiteralPath $state)){return}
-Open-StateDirectory
+Open-WiredCastStateDirectory $dir
 if($Action -eq 'Stop'){Restore-Nat;return}
 if($Action -eq 'Watch'){
     try {
@@ -146,14 +126,19 @@ $snapshot=[ordered]@{Session=[guid]::NewGuid().ToString('N');PrivateId=[string]$
 Save-StateFile $snapshot
 try {
     if(Test-Path -LiteralPath $lease){Remove-Item -LiteralPath $lease}
-    Restart-NetAdapter -InputObject $private -Confirm:$false
-    $until=(Get-Date).AddSeconds(20)
-    do{
-        Start-Sleep -Milliseconds 400
-        $live=Get-NetAdapter | Where-Object {$_.InterfaceGuid -eq $private.InterfaceGuid -and $_.Status -eq 'Up'}
-    }while(!$live -and (Get-Date) -lt $until)
-    if(!$live){throw 'USB adapter did not return.'}
-    $private=$live
+    # A newly enumerated Mode 3 interface has already cycled. Let its first
+    # DHCP exchange complete without resetting the USB network a second time.
+    # Existing interfaces still need a reset before assigning the gateway.
+    if(!$FreshAdapter){
+        Restart-NetAdapter -InputObject $private -Confirm:$false
+        $until=(Get-Date).AddSeconds(20)
+        do{
+            Start-Sleep -Milliseconds 400
+            $live=Get-NetAdapter | Where-Object {$_.InterfaceGuid -eq $private.InterfaceGuid -and $_.Status -eq 'Up'}
+        }while(!$live -and (Get-Date) -lt $until)
+        if(!$live){throw 'USB adapter did not return.'}
+        $private=$live
+    }
     New-NetIPAddress -InterfaceIndex $private.ifIndex -IPAddress $hostAddress -PrefixLength 24 -PolicyStore ActiveStore | Out-Null
     $until=(Get-Date).AddSeconds(10)
     while(!(Get-NetIPAddress -InterfaceIndex $private.ifIndex -IPAddress $hostAddress -AddressState Preferred -ErrorAction SilentlyContinue)){
@@ -166,16 +151,26 @@ try {
     $server=Start-Process $helper -ArgumentList $argsLine -PassThru -WindowStyle Hidden -RedirectStandardError "$dir\usb-dhcp-error.log"
     $snapshot.DhcpPid=$server.Id;$snapshot.DhcpStart=[string]$server.StartTime.ToUniversalTime().Ticks
     Save-StateFile $snapshot
-    Start-Process powershell.exe -WindowStyle Hidden -ArgumentList ('-NoProfile -File "'+$PSCommandPath+'" -Action Watch')
-    if(!(Get-NetUDPEndpoint -LocalPort 67 -OwningProcess $server.Id -ErrorAction SilentlyContinue)){
-        Start-Sleep -Seconds 2
-        if(!(Get-NetUDPEndpoint -LocalPort 67 -OwningProcess $server.Id -ErrorAction SilentlyContinue)){throw 'USB DHCP helper did not bind.'}
+    Start-Process "$PSHOME\powershell.exe" -WindowStyle Hidden -ArgumentList ('-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "'+$PSCommandPath+'" -Action Watch')
+    $boundBy=(Get-Date).AddSeconds(3)
+    while(!(Get-NetUDPEndpoint -LocalPort 67 -OwningProcess $server.Id -ErrorAction SilentlyContinue)){
+        if($server.HasExited -or (Get-Date) -ge $boundBy){throw 'USB DHCP helper did not bind.'}
+        Start-Sleep -Milliseconds 100
     }
     if((Get-NetAdapter -InterfaceIndex $private.ifIndex).InterfaceGuid -ne $private.InterfaceGuid){throw 'USB identity changed.'}
-    $end=(Get-Date).AddSeconds(75)
+    $waitSeconds=if($FreshAdapter){8}else{75}
+    $end=(Get-Date).AddSeconds($waitSeconds)
     while(!(Test-Path -LiteralPath $lease) -and (Get-Date) -lt $end){
         if($server.HasExited -or $owner.HasExited){throw 'USB DHCP helper or receiver exited.'}
-        Start-Sleep -Seconds 1
+        Start-Sleep -Milliseconds 150
+    }
+    if($FreshAdapter -and !(Test-Path -LiteralPath $lease)){
+        # Some clients retain an old lease. Roll back only our own session
+        # before retrying once with the normal reset and readiness checks.
+        Restore-Nat $snapshot.Session
+        if($owner.HasExited){throw 'Receiver exited before DHCP renewal.'}
+        & $PSCommandPath -Action Start -OwnerPid $OwnerPid -UpstreamId $UpstreamId
+        return
     }
     if(!(Test-Path -LiteralPath $lease)){throw 'No DHCP request from the iPad completed within 75 seconds.'}
     $snapshot.Ready=$true;Save-StateFile $snapshot
