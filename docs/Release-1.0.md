@@ -51,4 +51,4 @@ Enter width and height separately or link them with Keep aspect ratio. The pictu
 4. Apple input requires trust, Developer Mode and sometimes a signed developer image. Only one device can share the Windows clipboard at once. Each transfer supports up to 32 files and 32 MiB total. Some apps, including Messages, may reject a pasted document. Try Files and use Share.
 5. The experimental display probe mirrored the same apps on both outputs. It cannot create an independent iPad desktop.
 
-[Illustrated guide](../README.md) · [Validation record](Test-results.md) · [Sources and credits](Dependencies.md) · [Troubleshooting](Troubleshooting.md)
+[Illustrated guide](https://github.com/wadud-abbasi/WiredCast/wiki) · [Validation record](Test-results.md) · [Sources and credits](Dependencies.md) · [Troubleshooting](Troubleshooting.md)

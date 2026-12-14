@@ -124,7 +124,7 @@ internal sealed partial class WiredCast
         return kvm != IntPtr.Zero && (IsWindowVisible(kvm) || !IsWindowEnabled(kvm)) ?
                 "Close KVM settings and its dialogs." :
             DateTime.UtcNow < openingKvm && kvm == IntPtr.Zero ? "Wait for KVM settings to open." :
-            !Enabled || reviewing || OwnedForms.Length != 0 ||
+            !Enabled || reviewing || OwnedForms.Any(form => !(form is WindowHint)) ||
             (windows.TryGetValue(number, out pane) && !IsWindowEnabled(pane)) ?
                 "Close the open settings window." : null;
     }
@@ -182,15 +182,28 @@ internal sealed partial class WiredCast
         DisplayTabs(windows.Keys.Aggregate(0, (m, i) => m | (1 << i)));
     }
 
+    WindowHint usbHint;
+    void ShowUsbHint(IntPtr target)
+    {
+        if (usbHint != null)
+            usbHint.Close();
+        usbHint = null;
+        if (target == IntPtr.Zero || !Visible || WindowState == FormWindowState.Minimized)
+            return;
+        usbHint = new WindowHint(this, Font, target);
+        usbHint.FormClosed += delegate { usbHint = null; };
+        usbHint.Present();
+    }
+
     void SelectDevice(int number)
     {
         if (!windows.ContainsKey(number) || !panes.ContainsKey(number))
             return;
+        int previous = selectedSlot;
         SuspendLayout();
         try
         {
             SetProp(Handle, "WiredCast.KVM", IntPtr.Zero);
-            int previous = selectedSlot;
             selectedSlot = number;
             if (panes.ContainsKey(previous) && previous != number)
                 panes[previous].Hide();
@@ -202,6 +215,8 @@ internal sealed partial class WiredCast
                 ribbon.SelectedTab = ribbon.TabPages[number.ToString()];
         }
         finally { ResumeLayout(true); }
+        if (previous != number)
+            ShowUsbHint(number == 1 ? IntPtr.Zero : GetProp(windows[number], "WiredCast.Viewport"));
     }
 
     void Present()
@@ -340,8 +355,7 @@ internal sealed partial class WiredCast
         var help = new ToolStripMenuItem("Help");
         menu.Items.Add(help);
         help.DropDownItems.Add("User guide", null, delegate {
-            OpenUtility(Path.Combine(Environment.SystemDirectory, "notepad.exe"),
-                        "\"" + Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "README.md") + "\"");
+            OpenUtility("https://github.com/wadud-abbasi/WiredCast/wiki", "");
         });
         help.DropDownItems.Add("Open logs folder", null, delegate {
             var logs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -356,6 +370,7 @@ internal sealed partial class WiredCast
         menu.Items.Add("Exit WiredCast", null, delegate { Quit(); });
         icon = new NotifyIcon { Icon = Icon, Text = "WiredCast", ContextMenuStrip = menu, Visible = true };
         icon.DoubleClick += delegate { Present(); };
+        VisibleChanged += delegate { if (!Visible) ShowUsbHint(IntPtr.Zero); };
         monitor.Tick += delegate { MonitorGroup(); };
         monitor.Start();
     }
@@ -407,6 +422,7 @@ internal sealed partial class WiredCast
             if (GetParent(Handle) != parentPane)
                 throw new InvalidOperationException("Could not attach device pane.");
             ResizeEmbedded();
+            SetProp(Handle, "WiredCast.Viewport", viewport.Handle);
             Show();
             ShowWindow(Handle, 4);
             if (!PostMessage(primary, RegisterDevice, (IntPtr)slot, Handle))

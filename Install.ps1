@@ -9,8 +9,8 @@ if(!$admin){
     exit $p.ExitCode
 }
 $root=Join-Path $env:ProgramW6432 'WiredCast'
-$final=Join-Path $root '1.0.0'
-$legacy=@('0.4.0','0.3.0') | ForEach-Object {Join-Path $root $_}
+$final=Join-Path $root '1.0.1'
+$legacy=@('1.0.0','0.4.0','0.3.0') | ForEach-Object {Join-Path $root $_}
 $key='HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WiredCast'
 $registered=(Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue).InstallLocation
 $upgrade=if($registered -in $legacy){$registered}
@@ -38,7 +38,7 @@ $run='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $autorun='"'+$final+'\WiredCast.exe" --background'
 $startupTouched=$false
 . "$PSScriptRoot\scripts\UsbState.ps1"
-$meta=@{DisplayName='WiredCast';DisplayVersion='1.0.0';InstallLocation=$final;DisplayIcon="$final\WiredCast.exe";UninstallString=('powershell.exe -NoProfile -File "'+$final+'\Uninstall.ps1"')}
+$meta=@{DisplayName='WiredCast';DisplayVersion='1.0.1';InstallLocation=$final;DisplayIcon="$final\WiredCast.exe";UninstallString=('powershell.exe -NoProfile -File "'+$final+'\Uninstall.ps1"')}
 $bindings=@(foreach($name in $meta.Keys){,@($key,$name)})
 if($keyExisted){$metaBefore=Get-Snapshot $bindings}
 try {
@@ -92,7 +92,7 @@ try {
     $complete=$true
     try {
         . "$final\SignIn.ps1"
-        Set-WiredCastSignInTask $final
+        Set-WiredCastSignInTask $final -PreviousDirectory $upgrade
     } catch {
         Write-Warning "Fast sign-in is unavailable. Windows Startup apps will start WiredCast. $($_.Exception.Message)"
     }

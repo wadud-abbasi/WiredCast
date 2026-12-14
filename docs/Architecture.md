@@ -56,7 +56,7 @@ The optional WinNAT trial chooses an unused private /24 after checking routes an
 
 | Location | Contents |
 | --- | --- |
-| `%ProgramFiles%\WiredCast\1.0.0` | Application, native runtimes, USB helper, GStreamer plugins, uninstaller and notices |
+| `%ProgramFiles%\WiredCast\1.0.1` | Application, native runtimes, USB helper, GStreamer plugins, uninstaller and notices |
 | `%LocalAppData%\WiredCast` | Build downloads, GStreamer cache, connection history and capture logs |
 | `%ProgramData%\WiredCast\sharing.json` | IDs of the interfaces selected by WiredCast for sharing |
 | `HKCU\Software\WiredCast` | Per-user video, sound, receiver and connection preferences |

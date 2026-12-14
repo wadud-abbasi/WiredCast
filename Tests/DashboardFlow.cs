@@ -12,6 +12,18 @@ internal sealed partial class WiredCast
     internal void ShowExampleDevices()
     {
         DisplayTabs((1 << 1) | (1 << 2) | (1 << 3));
+        if (slot > 1)
+        {
+            UpdateUi("", "Waiting for Screen Mirroring", new Choice[0], 1, "", "WiredCast-2    ·    AirPlay over LAN");
+            Application.DoEvents();
+            if (route.Text.Contains("USB"))
+                throw new Exception("USB reminder must not appear in the LAN header");
+            ShowUsbHint(viewport.Handle);
+            var blue = viewport.RectangleToScreen(viewport.ClientRectangle);
+            if (!blue.Contains(usbHint.Bounds) || usbHint.Left - blue.Left > 30 ||
+                blue.Bottom - usbHint.Bottom > 30 || usbHint.Font.Bold)
+                throw new Exception("USB hint must sit inside the lower left of the preview");
+        }
     }
 
     static WiredCast TestForm()
@@ -144,8 +156,11 @@ internal sealed partial class WiredCast
                 if (GetParent(main.windows[2]) != main.panes[2].Handle ||
                     GetProp(main.Handle, "WiredCast.KVM") != (IntPtr)2 || main.body.Visible)
                     throw new Exception("Additional receiver must be embedded in the selected tab");
+                if (main.usbHint == null || !main.usbHint.Visible || main.Blocker() != null)
+                    throw new Exception("A new LAN tab needs a non-blocking USB reminder");
                 main.ribbon.SelectedIndex = 0;
-                Until(() => main.Visible && !IsWindowVisible(main.windows[2]), "switch back to primary");
+                Until(() => main.Visible && !IsWindowVisible(main.windows[2]) && main.usbHint == null,
+                      "switch back to primary clears the USB hint");
                 main.windowPending = true;
                 main.ShowConnectedWindow();
                 if (main.Blocker() != null || !main.Visible || !main.popout.Visible || !IsWindowVisible(secondWindow))
@@ -167,6 +182,9 @@ internal sealed partial class WiredCast
                 main.ToggleWindow();
                 main.ribbon.SelectedIndex = 1;
                 Until(() => main.Visible && IsWindowVisible(main.windows[2]), "ribbon selection");
+                if (main.usbHint == null)
+                    throw new Exception("Returning to a LAN tab should show the USB reminder once");
+                Until(() => main.usbHint == null, "USB reminder fades without closing the device window");
                 if (!main.popout.Visible || !IsWindowVisible(secondWindow))
                     throw new Exception("Tab switch hid a device window");
                 main.popout.Close();

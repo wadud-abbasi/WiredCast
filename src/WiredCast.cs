@@ -100,10 +100,16 @@ internal sealed partial class WiredCast : Form
         readonly Form preview;
         readonly Stopwatch elapsed = new Stopwatch();
         readonly System.Windows.Forms.Timer clock = new System.Windows.Forms.Timer { Interval = 25 };
-        const string Caption = "Alt+Enter for full screen";
-        internal WindowHint(Form owner, Font controlFont)
+        readonly IntPtr anchor;
+        readonly string caption;
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out WindowRect box);
+
+        internal WindowHint(Form owner, Font controlFont, IntPtr viewportHandle = default(IntPtr))
         {
             preview = owner;
+            anchor = viewportHandle;
+            caption = anchor == IntPtr.Zero ? "Alt+Enter for full screen" : "USB video is reserved for Device 1.";
+            AccessibleName = caption;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
@@ -117,8 +123,13 @@ internal sealed partial class WiredCast : Form
                 double alpha = Alpha(elapsed.ElapsedMilliseconds);
                 if (alpha <= 0)
                     Close();
-                else if (alpha < .99)
-                    Opacity = alpha;
+                else
+                {
+                    if (anchor != IntPtr.Zero)
+                        PositionHint(null, EventArgs.Empty);
+                    if (alpha < .99)
+                        Opacity = alpha;
+                }
             };
         }
 
@@ -150,7 +161,15 @@ internal sealed partial class WiredCast : Form
             if (preview.WindowState == FormWindowState.Minimized || preview.IsDisposed)
                 return;
             Rectangle box = preview.RectangleToScreen(preview.ClientRectangle);
-            Size text = TextRenderer.MeasureText(Caption, Font, Size.Empty, TextFormatFlags.NoPadding);
+            if (anchor != IntPtr.Zero)
+            {
+                // The selected receiver lays out its own viewport in another process.
+                WindowRect bounds;
+                if (!GetWindowRect(anchor, out bounds))
+                    return;
+                box = Rectangle.FromLTRB(bounds.left, bounds.top, bounds.right, bounds.bottom);
+            }
+            Size text = TextRenderer.MeasureText(caption, Font, Size.Empty, TextFormatFlags.NoPadding);
             int margin = Math.Max(10, text.Height * 2 / 3);
             int pad = Math.Max(1, text.Height / 10);
             Size size = new Size(text.Width + 6 * pad, text.Height + 2 * pad + 2);
@@ -160,7 +179,7 @@ internal sealed partial class WiredCast : Form
         {
             var box = ClientRectangle;
             ControlPaint.DrawBorder(e.Graphics, box, Color.Black, ButtonBorderStyle.Solid);
-            TextRenderer.DrawText(e.Graphics, Caption, Font, box, ForeColor,
+            TextRenderer.DrawText(e.Graphics, caption, Font, box, ForeColor,
                                   TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
         protected override void Dispose(bool disposing)
@@ -391,7 +410,7 @@ internal sealed partial class WiredCast : Form
         if (ScreenSession.Extra)
             return false;
         string expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                                       "WiredCast", "1.0.0");
+                                       "WiredCast", "1.0.1");
         return String.Equals(AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar),
                              expected, StringComparison.OrdinalIgnoreCase);
     }
@@ -538,7 +557,7 @@ internal sealed partial class WiredCast : Form
             selected = Transport.Lan;
             views.SelectedIndex = 1;
             network.Visible = false;
-            route.Text = "AirPlay over LAN    ·    USB video and internet sharing belong to Device 1.";
+            route.Text = ScreenSession.ReceiverName(settings.Options.Name) + "    ·    AirPlay over LAN";
         }
         var control = new Button { Text = "KVM settings…", AutoSize = true };
         control.Click += delegate { OpenKvm(false); };
@@ -741,8 +760,6 @@ internal sealed partial class WiredCast : Form
         BeginInvoke((Action)delegate {
             if (closing)
                 return;
-            if (ScreenSession.Extra && summary != null)
-                summary += "    ·    USB video is reserved for Device 1.";
             usbStatus = usb;
             lanStatus = lan;
             if (page >= 0 && views.SelectedIndex != page)
@@ -1177,7 +1194,7 @@ internal sealed partial class WiredCast : Form
             if (!ScreenSession.Extra && args.Contains("--installed-airplay"))
             {
                 var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                                             @"WiredCast\1.0.0\AirPlay\iPhoneMirror.UxPlayHost.exe");
+                                             @"WiredCast\1.0.1\AirPlay\iPhoneMirror.UxPlayHost.exe");
                 if (File.Exists(installed))
                     HostPath = installed;
             }

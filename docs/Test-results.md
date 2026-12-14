@@ -1,5 +1,9 @@
 # Validation record
 
+## 1.0.1
+
+The Windows form tests checked the USB reminder inside the preview, its timed fade and immediate removal when switching to Device 1. The hint did not block tab changes or close a detached window. The sign-in test checked the task identity and launch options without changing scheduled tasks. The [multi-USB study](Multi-USB.md) documents the separate experimental probe.
+
 ## 1.0.0
 
 | Area | Evidence and scope |

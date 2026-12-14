@@ -22,6 +22,14 @@ static class PanelShots
         using (var picture = new Bitmap(window.Width, window.Height))
         {
             window.DrawToBitmap(picture, new Rectangle(Point.Empty, picture.Size));
+            // DrawToBitmap excludes owned windows. Include the transient reminder in this panel.
+            if (name == "additional")
+            {
+                var hint = ((Form)window).OwnedForms.OfType<WiredCast.WindowHint>().Single();
+                var rect = hint.Bounds;
+                rect.Offset(-window.Left, -window.Top);
+                hint.DrawToBitmap(picture, rect);
+            }
             picture.Save(Path.Combine(output, name + ".png"), ImageFormat.Png);
         }
     }

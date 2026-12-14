@@ -20,7 +20,7 @@ function Remove-WiredCastService([string]$Directory) {
 function Install-WiredCastService([string]$Directory) {
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $path = Join-Path $Directory 'WiredCast.UsbSharing.exe'
-    if ($Directory -ne (Join-Path $env:ProgramW6432 'WiredCast\1.0.0') -or
+    if ($Directory -ne (Join-Path $env:ProgramW6432 'WiredCast\1.0.1') -or
         !(Test-Path -LiteralPath $path -PathType Leaf)) { throw 'Invalid USB sharing service location.' }
     $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\WiredCastUsbSharing\Parameters'
     if (Get-WiredCastService $Directory) {

@@ -9,12 +9,26 @@ function New-WiredCastSignInDefinition([string]$Directory) {
     New-ScheduledTask -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'Starts WiredCast at sign-in when enabled in Windows Startup apps.'
 }
 
-function Set-WiredCastSignInTask([string]$Directory, [switch]$Remove) {
+function Test-WiredCastSignInTask($Task, [string]$Directory) {
+    if (!$Task -or !$Directory) { return $false }
+    $user = [Security.Principal.WindowsIdentity]::GetCurrent()
+    return (@($Task.Actions).Count -eq 1 -and
+        $Task.Actions[0].Execute -eq (Join-Path $Directory 'WiredCast.exe') -and
+        $Task.Actions[0].Arguments -eq '--background --fast-sign-in' -and
+        $Task.Principal.RunLevel -eq 'Limited' -and $Task.Principal.LogonType -eq 'Interactive' -and
+        $Task.Principal.UserId -in @($user.Name, $user.User.Value, $env:USERNAME))
+}
+
+function Set-WiredCastSignInTask([string]$Directory, [switch]$Remove, [string]$PreviousDirectory) {
     $name = 'WiredCast sign-in'
-    $exe = Join-Path $Directory 'WiredCast.exe'
     $task = Get-ScheduledTask -TaskPath '\' -TaskName $name -ErrorAction SilentlyContinue
-    if ($task -and (@($task.Actions).Count -ne 1 -or $task.Actions[0].Execute -ne $exe -or
-        $task.Actions[0].Arguments -ne '--background --fast-sign-in')) {
+    if (!$Remove -and (Test-WiredCastSignInTask $task $PreviousDirectory)) {
+        # Preserve the existing trigger, principal and enabled state on upgrade.
+        $updated = New-WiredCastSignInDefinition $Directory
+        Set-ScheduledTask -TaskPath '\' -TaskName $name -Action $updated.Actions | Out-Null
+        return
+    }
+    if ($task -and !(Test-WiredCastSignInTask $task $Directory)) {
         Write-Warning 'Another task uses the WiredCast sign-in name. It was left unchanged.'
         return
     }
