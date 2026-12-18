@@ -9,8 +9,8 @@ using System.Windows.Forms;
 
 #if !PANEL_TEST
 [assembly: System.Reflection.AssemblyProduct("WiredCast KVM")]
-[assembly: System.Reflection.AssemblyVersion("1.0.2.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.0.2.0")]
+[assembly: System.Reflection.AssemblyVersion("1.0.3.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.0.3.0")]
 #endif
 
 static class Program

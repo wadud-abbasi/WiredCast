@@ -18,6 +18,10 @@ Receiver-owned KVM sessions share the WiredCast tray icon. With a saved automati
 
 ## Automatic USB sharing
 
+With **Share internet from** set to **Automatic**, the receiver checks the preferred IPv4 route even when the previous adapter is still connected. A new route or a returning gateway starts a fresh connection attempt. If automatic reconnection is enabled, the service retries failed requests after 5, 20 and 60 seconds. Manual elevation prompts do not repeat on a timer.
+
+WiredCast normally uses Windows Internet Connection Sharing (ICS). When a different dock becomes the default route and the saved ICS transaction owns the USB side, WiredCast leaves the original public role in place. It can use WinNAT on the new route after checking for competing NAT and sharing assignments. The original dock keeps its routing preference. A change of DNS servers on the active WinNAT connection also triggers DHCP renewal. The device may need to reselect WiredCast in Screen Mirroring.
+
 Setup can register **WiredCastUsbSharing** as a manual-start Windows service. The installing account can start the service and query its status. Configuration remains restricted to administrators and SYSTEM. The service verifies that the receiver runs from the installed path under the authorized account. It accepts a request identifier, process ID, upstream adapter GUID and a flag indicating whether direct capture was streaming. It constructs a fixed automatic USB network request and runs the installed script with the system copy of Windows PowerShell. It records the completed request under its service registry key and stops. The DHCP helper and cleanup watcher follow the lifetime of the receiver.
 
 The service and its cleanup watcher run the installed local scripts with RemoteSigned for those processes only. The service writes diagnostics and sharing state in %ProgramData%\WiredCast-Network. Manual changes retain per-user logs and the usual administrator prompt. A failed service request reports the failure without opening an automatic elevation prompt.

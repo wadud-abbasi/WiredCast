@@ -2,7 +2,7 @@
 
 Mirror an iPhone or iPad on your PC over USB-C, Ethernet or Wi-Fi. Use your Windows keyboard and mouse on the mirrored picture, or move the pointer across a monitor edge to control the physical device.
 
-[Download for Windows x64](https://github.com/wadud-abbasi/WiredCast/releases/download/v1.0.2/WiredCast-Setup-1.0.2-x64.exe) · [ZIP and checksums](https://github.com/wadud-abbasi/WiredCast/releases/tag/v1.0.2) · [Quick start](#quick-start) · [User guide](https://github.com/wadud-abbasi/WiredCast/wiki)
+[Download for Windows x64](https://github.com/wadud-abbasi/WiredCast/releases/download/v1.0.3/WiredCast-Setup-1.0.3-x64.exe) · [ZIP and checksums](https://github.com/wadud-abbasi/WiredCast/releases/tag/v1.0.3) · [Quick start](#quick-start) · [User guide](https://github.com/wadud-abbasi/WiredCast/wiki)
 
 <img src="docs/images/receiver.png" width="760" alt="WiredCast showing the receiver name and the three steps to start mirroring">
 

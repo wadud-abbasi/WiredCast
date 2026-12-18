@@ -8,7 +8,7 @@ $stateFile=Join-Path $stateDir 'sharing.json'
 function Trace-Ics([string]$message){
     $logs=if([Security.Principal.WindowsIdentity]::GetCurrent().IsSystem){$stateDir}else{Join-Path $env:LOCALAPPDATA 'WiredCast\Logs'}
     New-Item -ItemType Directory -Force $logs | Out-Null
-    Add-Content -LiteralPath (Join-Path $logs 'mode.log') -Value ("{0:o} [ICS {1}] {2}" -f (Get-Date),$PID,$message)
+    Write-WiredCastModeLog $logs ("{0:o} [ICS {1}] {2}" -f (Get-Date),$PID,$message)
 }
 function Read-Roles {
     $manager=New-Object -ComObject HNetCfg.HNetShare
@@ -112,8 +112,10 @@ function Undo-Sharing($saved){
     }
     if($saved.RefreshPublic){
         $uplink=Get-NetAdapter -IncludeHidden | Where-Object {([guid]$_.InterfaceGuid) -eq [guid]$saved.PublicId}
-        if(!$uplink){throw 'Reconnect the original uplink to restore its public role.'}
-        Set-Role $uplink.Name 0 $true
+        if($uplink){Set-Role $uplink.Name 0 $true}
+        elseif(!(Home-Roles | Where-Object {$_.IsIcsPublic -and (Home-Id $_) -eq [guid]$saved.PublicId})){
+            throw 'Reconnect the original uplink to restore its public role.'
+        }
     }
     foreach($id in $saved.Stale){Restore-PrivateFlag $id}
     if(Test-Path $stateFile){Remove-Item -LiteralPath $stateFile}
@@ -139,6 +141,35 @@ if($usb.Count -ne 1){throw 'USB networking mode is required. No single active iP
 $private=$usb[0]
 $roles=@(Home-Roles)
 $existingPublic=@($roles | Where-Object IsIcsPublic | ForEach-Object {Home-Id $_})
+if($PauseForNat -and $UpstreamId -and (Test-Path $journal)){
+    $saved=(Get-ItemProperty $journal).Transaction | ConvertFrom-Json
+    if(Test-WiredCastHandoff $saved $UpstreamId){
+        # The old dock can be missing entirely from HNetShare while HomeNet
+        # still retains its public role. Leave that role and its journal intact.
+        $existingPrivate=@($roles | Where-Object IsIcsPrivate | ForEach-Object {Home-Id $_})
+        $moving=[guid]$saved.PrivateId -ne [guid]$private.InterfaceGuid
+        $absent=$moving -and (Is-AbsentAppleNcm $saved.PrivateId)
+        Assert-WiredCastHandoff $saved $private.InterfaceGuid $existingPublic $existingPrivate $absent
+        $entry=$map[$private.Name]
+        if(!$entry){throw 'USB network adapter is still initializing.'}
+        if($entry.SharingEnabled){
+            if($moving -or $entry.SharingConnectionType -ne 1 -or
+               [guid]$private.InterfaceGuid -notin $existingPrivate){
+                throw 'Preserving an unexpected USB sharing assignment.'
+            }
+            $manual=@(Get-NetIPAddress -InterfaceIndex $private.ifIndex -AddressFamily IPv4 |
+                Where-Object PrefixOrigin -eq Manual)
+            if($manual.Count -ne 1 -or $manual[0].IPAddress -ne $saved.Scope -or $manual[0].PrefixLength -ne 24){
+                throw 'Preserving changed USB addressing.'
+            }
+            Trace-Ics "Suspending WiredCast private sharing on $($private.Name) for the new uplink"
+            Set-Role $private.Name 1 $false
+            Get-NetIPAddress -InterfaceIndex $private.ifIndex -IPAddress $saved.Scope -ErrorAction SilentlyContinue |
+                Remove-NetIPAddress -Confirm:$false
+        }
+        return
+    }
+}
 $uplinks=@(Get-NetAdapter -Physical | Where-Object {
     $_.Status -eq 'Up' -and $_.ifIndex -ne $private.ifIndex -and
     (!$UpstreamId -or [guid]$_.InterfaceGuid -eq [guid]$UpstreamId)
@@ -177,7 +208,7 @@ if($resume){
     $readyAddress=Get-NetIPAddress -InterfaceIndex $private.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
         Where-Object {$_.AddressState -eq 'Preferred' -and $_.IPAddress -eq $saved.Scope}
     if($PauseForNat){
-        if(!$moving -and $saved.SetPrivate -and !$privateOn -and !$readyAddress){return}
+        if(!$moving -and $saved.SetPrivate -and !$privateOn){return}
         if($moving -or !$saved.SetPrivate -or !$privateOn -or !$publicOn -or !$readyAddress){
             throw 'Cannot suspend an unowned or changed ICS assignment.'
         }

@@ -50,6 +50,13 @@ function Remove-OwnedNat([string]$ExpectedSession){
     $adapter=Get-NetAdapter -IncludeHidden | Where-Object {$_.PnPDeviceID -match $apple -and ([guid]$_.InterfaceGuid) -eq ([guid]$saved.PrivateId)} | Select-Object -First 1
     if($adapter){
         Get-NetIPAddress -InterfaceIndex $adapter.ifIndex -IPAddress $saved.HostAddress -ErrorAction SilentlyContinue | Remove-NetIPAddress -Confirm:$false
+        if($saved.SuspendedScope -and $adapter.Status -eq 'Up'){
+            $remaining=Get-NetIPAddress -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+                Where-Object PrefixOrigin -eq Manual
+            if(!$remaining){
+                New-NetIPAddress -InterfaceIndex $adapter.ifIndex -IPAddress $saved.SuspendedScope -PrefixLength 24 -PolicyStore ActiveStore | Out-Null
+            }
+        }
         if($saved.DhcpWasEnabled){Set-NetIPInterface -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -Dhcp Enabled}
     }
     if(Test-Path -LiteralPath $lease){Remove-Item -LiteralPath $lease}
@@ -116,13 +123,20 @@ if(!$public -or $public.ifIndex -eq $private.ifIndex -or ($UpstreamId -and ([gui
 $dns=@((Get-DnsClientServerAddress -InterfaceIndex $public.ifIndex -AddressFamily IPv4).ServerAddresses | Where-Object {$_ -and $_ -notlike '127.*'} | Select-Object -First 3)
 if(!$dns.Count){throw 'No IPv4 DNS server on the uplink.'}
 $existing=Get-NetIPAddress -InterfaceIndex $private.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object {$_.PrefixOrigin -eq 'Manual' -and $_.IPAddress -notlike '169.254.*'}
-if($existing){throw 'Preserving existing manual USB addressing.'}
+if($existing){
+    $transaction=(Get-ItemProperty 'HKLM:\SOFTWARE\WiredCast\Sharing' -ErrorAction SilentlyContinue).Transaction
+    if(!$transaction -or !(Test-WiredCastScope ($transaction | ConvertFrom-Json) $private.InterfaceGuid $existing)){
+        throw 'Preserving existing manual USB addressing.'
+    }
+}
 $routes=@(Get-NetRoute -AddressFamily IPv4 | Where-Object DestinationPrefix -ne '0.0.0.0/0' | Select-Object -ExpandProperty DestinationPrefix)
 $routes+=@(Get-HnsNetwork | ForEach-Object {$_.Subnets.AddressPrefix} | Where-Object {$_ -match '^\d+\.'})
 $prefix=226..233 | ForEach-Object {"192.168.$_.0/24"} | Where-Object {$candidate=$_;!($routes | Where-Object {Overlaps $candidate $_})} | Select-Object -First 1
 if(!$prefix){throw 'No unused private USB subnet.'}
 $hostAddress=$prefix.Replace('.0/24','.1')
 $snapshot=[ordered]@{Session=[guid]::NewGuid().ToString('N');PrivateId=[string]$private.InterfaceGuid;PublicId=[string]$public.InterfaceGuid;Upstream=$public.Name;Prefix=$prefix;HostAddress=$hostAddress;OwnerPid=$owner.Id;OwnerStart=[string]$owner.StartTime.ToUniversalTime().Ticks;DhcpWasEnabled=((Get-NetIPInterface -AddressFamily IPv4 -InterfaceIndex $private.ifIndex).Dhcp -eq 'Enabled')}
+$snapshot.DnsServers=$dns -join ','
+if($existing){$snapshot.SuspendedScope=$existing.IPAddress}
 Save-StateFile $snapshot
 try {
     if(Test-Path -LiteralPath $lease){Remove-Item -LiteralPath $lease}
@@ -138,6 +152,17 @@ try {
         }while(!$live -and (Get-Date) -lt $until)
         if(!$live){throw 'USB adapter did not return.'}
         $private=$live
+    }
+    if($snapshot.SuspendedScope){
+        # Keep the persistent configuration intact for capture, unplug and reboot.
+        $current=Get-NetIPAddress -InterfaceIndex $private.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+            Where-Object PrefixOrigin -eq Manual
+        if($current){
+            if(!(Test-WiredCastScope ($transaction | ConvertFrom-Json) $private.InterfaceGuid $current)){
+                throw 'USB addressing changed during setup.'
+            }
+            Remove-NetIPAddress -InterfaceIndex $private.ifIndex -IPAddress $snapshot.SuspendedScope -PolicyStore ActiveStore -Confirm:$false
+        }
     }
     New-NetIPAddress -InterfaceIndex $private.ifIndex -IPAddress $hostAddress -PrefixLength 24 -PolicyStore ActiveStore | Out-Null
     $until=(Get-Date).AddSeconds(10)

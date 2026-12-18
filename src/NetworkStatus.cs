@@ -13,7 +13,8 @@ internal sealed class NetworkStatus
 {
     [DllImport("iphlpapi.dll")]
     static extern int GetBestInterface(uint dest, out uint index);
-    public bool UsbLink, Attached, SharingConfigured, HasUplink, Known;
+    public bool UsbLink, Attached, SharingConfigured, Known;
+    public string UplinkKey = "";
     public uint DiscoveryIndex, LanIndex;
     public string UsbIPv4, UsbIPv6, LanIPv4, LanIPv6;
     static string Address(NetworkInterface adapter, bool ipv6)
@@ -64,7 +65,7 @@ internal sealed class NetworkStatus
                                   (items.Length == 0 ? "Unknown" : String.Join(", ", items));
                        }));
     }
-    public static NetworkStatus Read()
+    public static NetworkStatus Read(string selection = "Automatic")
     {
         var result = new NetworkStatus();
         var local = new List<string>();
@@ -102,7 +103,8 @@ internal sealed class NetworkStatus
             }
             uint best;
             GetBestInterface(0x01010101, out best);
-            NetworkInterface client = null;
+            NetworkInterface client = null, selected = null;
+            string dnsServers = "";
             var adapters = NetworkInterface.GetAllNetworkInterfaces();
             foreach (var n in adapters.Where(a => a.OperationalStatus == OperationalStatus.Up))
             {
@@ -118,6 +120,20 @@ internal sealed class NetworkStatus
                     (n.NetworkInterfaceType == NetworkInterfaceType.Ethernet ||
                      n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211))
                 {
+                    var gateway = ip.GatewayAddresses.FirstOrDefault(
+                        g => g.Address.AddressFamily == AddressFamily.InterNetwork &&
+                             !g.Address.Equals(IPAddress.Any));
+                    if (gateway != null && Address(n, false) != null &&
+                        (selection == "Automatic" ? index == best : n.Name == selection))
+                    {
+                        selected = n;
+                        // A new network on the same dock can retain the adapter GUID.
+                        // Include the gateway and DNS supplied to our USB DHCP server.
+                        dnsServers = String.Join(",", ip.DnsAddresses.Where(
+                            a => a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a))
+                            .Take(3).Select(a => a.ToString()));
+                        result.UplinkKey = n.Id + "|" + gateway.Address + "|" + dnsServers;
+                    }
                     if (index == best)
                     {
                         result.LanIndex = best;
@@ -146,8 +162,7 @@ internal sealed class NetworkStatus
                 NetworkInterface upstream = null;
                 if (config != null && config.TryGetValue("PrivateId", out privateId) &&
                     SameId(client.Id, privateId) && config.TryGetValue("PublicId", out publicId))
-                    upstream = adapters.FirstOrDefault(n => SameId(n.Id, publicId) &&
-                                                            n.OperationalStatus == OperationalStatus.Up);
+                    upstream = selected != null && SameId(selected.Id, publicId) ? selected : null;
                 bool dhcp = result.UsbIPv4 != null &&
                             IPGlobalProperties.GetIPGlobalProperties().GetActiveUdpListeners().Any(
                                 ep => ep.Port == 67 && (ep.Address.ToString() == result.UsbIPv4 ||
@@ -157,11 +172,12 @@ internal sealed class NetworkStatus
                                                g => g.Address.AddressFamily == AddressFamily.InterNetwork);
                 if (usingNat)
                 {
-                    string ready, gateway, owner;
+                    string ready, gateway, owner, dns;
                     using (var process = System.Diagnostics.Process.GetCurrentProcess())
                     {
                         result.SharingConfigured =
                             result.SharingConfigured && nat.TryGetValue("Ready", out ready) &&
+                            (!nat.TryGetValue("DnsServers", out dns) || dns == dnsServers) &&
                             String.Equals(ready, "true", StringComparison.OrdinalIgnoreCase) &&
                             nat.TryGetValue("HostAddress", out gateway) && gateway == result.UsbIPv4 &&
                             nat.TryGetValue("OwnerPid", out owner) && owner == process.Id.ToString() &&
@@ -199,7 +215,6 @@ internal sealed class NetworkStatus
                     " · Possible device address    " + (peers.Count == 0 ? "Unknown" : String.Join(", ", peers));
             }
             result.Known = true;
-            result.HasUplink = local.Count > 0;
             result.Signature = best + "|" + usbIndex + "|" + String.Join("|", routes.OrderBy(x => x));
             result.Text =
                 "USB sharing    " + label + Environment.NewLine + "Local network    " +

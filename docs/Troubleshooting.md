@@ -19,6 +19,8 @@
 
 ## Reconnecting and changing ports
 
+When switching docks, leave **Share internet from** set to **Automatic** in Receiver settings. Wait for Windows to obtain an IPv4 gateway, then check **Connection details** for the new upstream adapter and DHCP. A manually chosen adapter stays pinned. If Windows already has another NAT or an unrelated sharing assignment, WiredCast preserves it. Check `%ProgramData%\WiredCast-Network\mode.log` for the reason before choosing **Retry**.
+
 Keep the iPad unlocked, approve the Windows prompt and wait for **ICS and DHCP** or **WinNAT and DHCP**. Select WiredCast in Screen Mirroring. For a repeatability check, load a fresh page in Safari with iPad Wi-Fi and cellular disabled and check that the USB-C frame count advances. Repeat on the other port, then switch back. Record the physical location path and adapter name for each run. A Thunderbolt port can enumerate the iPad as a USB device.
 
 If mirroring works but Safari is offline, check the USB address and the SharedAccess listener with `Get-NetUDPEndpoint -LocalPort 67`. Use **Retry** when DHCP is missing. A saved ICS pair can survive after forwarding stops. WiredCast verifies DHCP on the selected USB address during setup. Leave the Windows WinNAT service running. Use only one sharing engine on the cable at a time.

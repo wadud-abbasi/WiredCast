@@ -1,3 +1,44 @@
+function Write-WiredCastModeLog([string]$Directory,[string]$Line) {
+    # Windows PowerShell's Add-Content can request exclusive access while
+    # someone reads diagnostics. Logging must never abort a USB transaction.
+    try {
+        $path=Join-Path $Directory 'mode.log'
+        $stream=[IO.File]::Open($path,'Append','Write','ReadWrite')
+        try {
+            $bytes=[Text.Encoding]::UTF8.GetBytes($Line+[Environment]::NewLine)
+            $stream.Write($bytes,0,$bytes.Length)
+        } finally { $stream.Dispose() }
+    } catch { [Console]::Error.WriteLine('Could not append to the USB diagnostic log.') }
+}
+
+function Test-WiredCastScope($Saved,[guid]$PrivateId,$Addresses) {
+    # ICS sometimes leaves its gateway in the persistent store after a port
+    # cycle. Only the exact recorded private assignment can be suspended.
+    return ($Saved.SetPrivate -eq $true -and [guid]$Saved.PrivateId -eq $PrivateId -and
+            @($Addresses).Count -eq 1 -and $Addresses.IPAddress -eq $Saved.Scope -and
+            $Addresses.PrefixLength -eq 24 -and $Addresses.PrefixOrigin -eq 'Manual')
+}
+
+# A saved ICS transaction describes the original adapters and their rollback
+# state. Never retarget that transaction to another dock.
+function Test-WiredCastHandoff($Saved,[guid]$PublicId) {
+    return ($null -ne $Saved -and $Saved.SetPrivate -eq $true -and
+            [guid]$Saved.PublicId -ne $PublicId)
+}
+
+function Assert-WiredCastHandoff($Saved,[guid]$PrivateId,$PublicRoles,$PrivateRoles,[bool]$OldUsbAbsent) {
+    if(!$Saved.SetPrivate -or
+       ([guid]$Saved.PrivateId -ne $PrivateId -and !$OldUsbAbsent)){
+        throw 'The original USB adapter is still active or belongs to another sharing session.'
+    }
+    foreach($id in $PublicRoles){
+        if([guid]$id -ne [guid]$Saved.PublicId){throw 'Preserving another public sharing assignment.'}
+    }
+    foreach($id in $PrivateRoles){
+        if([guid]$id -ne [guid]$Saved.PrivateId){throw 'Preserving another private sharing assignment.'}
+    }
+}
+
 # Both Windows PowerShell 5.1 and PowerShell 7 must restore the same value kinds.
 function Read-UsbSnapshot([string]$Json,[int]$Count) {
     $values = ConvertFrom-Json -InputObject $Json -ErrorAction Stop

@@ -1,4 +1,4 @@
-param([string]$Output = (Join-Path $env:LOCALAPPDATA 'WiredCast\Build\1.0.2'),[switch]$UseReleaseBinaries,[string]$AirPlayHost=(Join-Path $PSScriptRoot "WiredCast.AirPlayHost.exe"))
+param([string]$Output = (Join-Path $env:LOCALAPPDATA 'WiredCast\Build\1.0.3'),[switch]$UseReleaseBinaries,[string]$AirPlayHost=(Join-Path $PSScriptRoot "WiredCast.AirPlayHost.exe"))
 $ErrorActionPreference='Stop'
 New-Item -ItemType Directory -Force $Output | Out-Null
 $cache=Join-Path $env:LOCALAPPDATA 'WiredCast\Packages'

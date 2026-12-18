@@ -37,6 +37,37 @@ internal sealed class RetryWindow
     }
 }
 
+// Observe only completed inventories outside USB mode changes. The transient
+// disappearance of the USB adapter during setup is not a new dock event.
+internal sealed class SharingRecovery
+{
+    string route;
+    bool wasReady;
+    double retryAt;
+    int failures;
+
+    internal void Failed(double now)
+    {
+        failures++;
+        retryAt = now + (failures == 1 ? 5 : failures == 2 ? 20 : 60);
+    }
+
+    internal bool Observe(string current, bool ready, double now, bool retryService)
+    {
+        bool changed = route != current;
+        if (changed || ready || wasReady)
+        {
+            failures = 0;
+            retryAt = 0;
+        }
+        route = current;
+        bool retry = retryService && failures > 0 && failures <= 3 && now >= retryAt;
+        bool request = current.Length > 0 && !ready && (changed || wasReady || retry);
+        wasReady = ready;
+        return request;
+    }
+}
+
 internal static class ConnectionLog
 {
     internal static void Write(string message)

@@ -1,6 +1,35 @@
 $root=Split-Path -Parent $PSScriptRoot
 $ErrorActionPreference='Stop'
 . "$root\scripts\UsbState.ps1"
+$dockA=[guid]::NewGuid()
+$dockB=[guid]::NewGuid()
+$tablet=[guid]::NewGuid()
+$other=[guid]::NewGuid()
+$saved=[pscustomobject]@{PublicId=$dockA;PrivateId=$tablet;SetPrivate=$true;SetPublic=$false}
+if((Test-WiredCastHandoff $saved $dockA) -or !(Test-WiredCastHandoff $saved $dockB) -or
+   (Test-WiredCastHandoff $null $dockB)){throw 'Wrong routing selection after dock change.'}
+Assert-WiredCastHandoff $saved $tablet @($dockA) @() $false
+Assert-WiredCastHandoff $saved $tablet @($dockA) @($tablet) $false
+Assert-WiredCastHandoff $saved $other @($dockA) @() $true
+foreach($case in @(
+    {Assert-WiredCastHandoff $saved $tablet @($dockB) @() $false},
+    {Assert-WiredCastHandoff $saved $tablet @($dockA) @($other) $false},
+    {Assert-WiredCastHandoff $saved $other @($dockA) @() $false}
+)){
+    $blocked=$false
+    try{& $case}catch{$blocked=$true}
+    if(!$blocked){throw 'Unsafe sharing handoff accepted.'}
+}
+$saved.SetPrivate=$false
+if(Test-WiredCastHandoff $saved $dockB){throw 'Unowned ICS pair eligible for handoff.'}
+Write-Host 'PASS preserve foreign ICS, original uplink and active USB adapters'
+$record=[pscustomobject]@{PrivateId=$tablet;SetPrivate=$true;Scope='192.168.137.1'}
+$ip=[pscustomobject]@{IPAddress=$record.Scope;PrefixLength=24;PrefixOrigin='Manual'}
+if(!(Test-WiredCastScope $record $tablet $ip) -or (Test-WiredCastScope $record $other $ip) -or
+   (Test-WiredCastScope $record $tablet @($ip,$ip))){throw 'Incorrect private scope match.'}
+$ip.IPAddress='192.168.137.2'
+if(Test-WiredCastScope $record $tablet $ip){throw 'Unrelated manual USB address matched.'}
+Write-Host 'PASS only the recorded USB gateway can be suspended'
 $id=[Guid]::NewGuid().ToString('N')
 $path="HKCU:\Software\WiredCast-Regression-$id"
 $exe=Join-Path ([IO.Path]::GetTempPath()) "WiredCast-Regression-$id.exe"

@@ -10,20 +10,32 @@ if([Security.Principal.WindowsIdentity]::GetCurrent().IsSystem){
 $session=[guid]::NewGuid().ToString('N').Substring(0,8)
 function Trace-Step([string]$message){
     New-Item -ItemType Directory -Force $logDir | Out-Null
-    Add-Content -LiteralPath (Join-Path $logDir 'mode.log') -Value ("{0:o} [{1}] {2} {3}" -f (Get-Date),$session,$Mode,$message)
+    Write-WiredCastModeLog $logDir ("{0:o} [{1}] {2} {3}" -f (Get-Date),$session,$Mode,$message)
 }
 function Start-Routing([switch]$FreshAdapter) {
     if($Mode -eq 'Link'){Trace-Step 'USB link ready for independent routing diagnostics';return}
     $journal='HKLM:\SOFTWARE\WiredCast\Sharing'
     $stateFile="$env:ProgramData\WiredCast-Network\winnat.json"
-    $preferred=(Get-ItemProperty $journal -ErrorAction SilentlyContinue).PreferredNat
+    $settings=Get-ItemProperty $journal -ErrorAction SilentlyContinue
+    $preferred=$settings.PreferredNat
+    $saved=if($settings.Transaction){$settings.Transaction | ConvertFrom-Json}
     $uplink=Find-NetRoute -RemoteIPAddress 1.1.1.1 | Where-Object DestinationPrefix | Select-Object -First 1
-    $public=Get-NetAdapter -InterfaceIndex $uplink.InterfaceIndex
-    $pair="$($nic.InterfaceGuid)|$($public.InterfaceGuid)"
+    if(!$uplink){throw 'Waiting for an internet route.'}
+    $public=Get-NetAdapter -Physical | Where-Object {$_.ifIndex -eq $uplink.InterfaceIndex -and $_.Status -eq 'Up'}
     $automatic=$Routing -eq 'Auto'
-    if($automatic){
-        $Routing=if($preferred -eq $pair -and (!$UpstreamId -or [guid]$UpstreamId -eq [guid]$public.InterfaceGuid)){'WinNAT'}else{'ICS'}
+    if($automatic -and !$UpstreamId){
+        if(!$public -or $public.ifIndex -eq $nic.ifIndex){throw 'Waiting for a physical internet route.'}
+        # Pin this attempt to the actual route. Do not let ICS prefer a
+        # still-connected dock with a higher metric.
+        $UpstreamId=[string]$public.InterfaceGuid
     }
+    $pair="$($nic.InterfaceGuid)|$($public.InterfaceGuid)"
+    $handoff=$public -and (!$UpstreamId -or [guid]$UpstreamId -eq [guid]$public.InterfaceGuid) -and
+             (Test-WiredCastHandoff $saved $public.InterfaceGuid)
+    if($automatic){
+        $Routing=if($handoff -or ($preferred -eq $pair -and [guid]$UpstreamId -eq [guid]$public.InterfaceGuid)){'WinNAT'}else{'ICS'}
+    }
+    if($handoff){Trace-Step "Uplink changed to $($public.Name). Preserving the original sharing assignment."}
     if(Test-Path $stateFile){
         $old=Get-Content $stateFile -Raw | ConvertFrom-Json
         $owner=Get-Process -Id $old.OwnerPid -ErrorAction SilentlyContinue
@@ -39,10 +51,10 @@ function Start-Routing([switch]$FreshAdapter) {
             if(@(Get-NetNat).Count -or (Get-HnsNetwork | Where-Object Type -eq NAT)){throw 'Preserving existing NAT.'}
             if($resumeIcs){& "$PSScriptRoot\Share-Internet.ps1" -PauseForNat -UpstreamId $UpstreamId}
             & "$PSScriptRoot\WinNat.ps1" -Action Start -OwnerPid $OwnerPid -UpstreamId $UpstreamId -FreshAdapter:$FreshAdapter
-            if($resumeIcs){New-ItemProperty $journal PreferredNat -Value $pair -PropertyType String -Force | Out-Null}
+            if($resumeIcs -and !$handoff){New-ItemProperty $journal PreferredNat -Value $pair -PropertyType String -Force | Out-Null}
         }catch{
             Trace-Step "WinNAT failed: $($_.Exception.Message)"
-            if($resumeIcs -and !(Test-Path $stateFile)){
+            if($resumeIcs -and !$handoff -and !(Test-Path $stateFile)){
                 & "$PSScriptRoot\Share-Internet.ps1" -UpstreamId $UpstreamId
                 if($automatic){Trace-Step 'Using Safe ICS after WinNAT failure';return}
             }
@@ -291,6 +303,6 @@ try{
     $reason=$_.Exception.Message
     [Console]::Error.WriteLine($reason)
     New-Item -ItemType Directory -Force $logDir | Out-Null
-    Add-Content -LiteralPath (Join-Path $logDir 'mode.log') -Value ("{0:o} {1} failed: {2}" -f (Get-Date),$Mode,$reason)
+    Write-WiredCastModeLog $logDir ("{0:o} {1} failed: {2}" -f (Get-Date),$Mode,$reason)
     exit 1
 }finally{if($owned){$lease.ReleaseMutex()};$lease.Dispose()}

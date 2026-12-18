@@ -401,6 +401,7 @@ internal sealed partial class WiredCast : Form
     bool updatingPage;
     readonly Button driver = new Button { Text = "Driver setup", AutoSize = true };
     volatile bool automaticAttempt;
+    int sharingFailed;
     bool observedDirect;
     volatile bool cableNeedsRepair;
     double missingSince;
@@ -410,7 +411,7 @@ internal sealed partial class WiredCast : Form
         if (ScreenSession.Extra)
             return false;
         string expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                                       "WiredCast", "1.0.2");
+                                       "WiredCast", "1.0.3");
         return String.Equals(AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar),
                              expected, StringComparison.OrdinalIgnoreCase);
     }
@@ -483,6 +484,8 @@ internal sealed partial class WiredCast : Form
         }
         finally
         {
+            if (service && !ok)
+                Interlocked.Exchange(ref sharingFailed, 1);
             changingMode = false;
             Interlocked.Exchange(ref refreshNetwork, 1);
             if (!closing && mode == 2 && ok)
@@ -876,9 +879,10 @@ internal sealed partial class WiredCast : Form
                 string binding = null, lanError = null;
 
                 var hostRetry = new RetryWindow();
+                var sharingRecovery = new SharingRecovery();
                 double launched = RetryWindow.Now, healthySince = 0, lastVerbose = 0;
                 string previousSignature = null, lastEvent = "";
-                bool child = true, wasReady = false, hadCable = false;
+                bool child = true, hadCable = false;
                 NetworkStatus net = null;
                 DateTime nextCheck = DateTime.MinValue;
                 double nextEngineCheck = 0;
@@ -942,7 +946,7 @@ internal sealed partial class WiredCast : Form
                     var options = settings.Options;
                     if (Interlocked.Exchange(ref refreshNetwork, 0) != 0 || DateTime.UtcNow >= nextCheck)
                     {
-                        net = NetworkStatus.Read();
+                        net = NetworkStatus.Read(options.Upstream);
                         nextCheck = DateTime.UtcNow.AddSeconds(!net.Known || (net.UsbLink && net.UsbIPv4 == null) ? 1 : 5);
                         bool disabled = net.IpadDisabled;
                         BeginInvoke((Action)delegate {
@@ -962,14 +966,16 @@ internal sealed partial class WiredCast : Form
                         if (net.Known && !changingMode)
                         {
                             bool connected = net.Attached || net.UsbLink;
-                            if ((connected && !hadCable) || (wasReady && !net.SharingConfigured))
+                            if (Interlocked.Exchange(ref sharingFailed, 0) != 0)
+                                sharingRecovery.Failed(now);
+                            if (sharingRecovery.Observe(connected ? net.UplinkKey : "", net.SharingConfigured,
+                                                        now, options.Reconnect && UsbSharing.Enabled()))
                                 automaticAttempt = false;
                             if (net.SharingConfigured)
                             {
                                 automaticAttempt = true;
                                 modeNotice = "";
                             }
-                            wasReady = net.SharingConfigured;
                             if (!connected && hadCable)
                             {
                                 missingSince = now;
@@ -980,13 +986,13 @@ internal sealed partial class WiredCast : Form
                                 missingSince = 0;
                             hadCable = connected;
                             cableNeedsRepair = connected && !net.SharingConfigured && !net.IpadDisabled &&
-                                               selected != Transport.Direct &&
+                                               selected != Transport.Direct && selected != Transport.Lan &&
                                                (selected == Transport.Cable ||
                                                 options.Cable == CableBehavior.ShareInternetAndMirror);
                         }
                         if (net.Known && allowAutomaticMode && (dashboardOpened || UsbSharing.Enabled()) &&
                             cableNeedsRepair && !automaticAttempt &&
-                            !changingMode && net.HasUplink)
+                            !changingMode && net.UplinkKey.Length > 0)
                         {
                             automaticAttempt = true;
                             BeginInvoke((Action)delegate {
@@ -1194,7 +1200,7 @@ internal sealed partial class WiredCast : Form
             if (!ScreenSession.Extra && args.Contains("--installed-airplay"))
             {
                 var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                                             @"WiredCast\1.0.2\AirPlay\iPhoneMirror.UxPlayHost.exe");
+                                             @"WiredCast\1.0.3\AirPlay\iPhoneMirror.UxPlayHost.exe");
                 if (File.Exists(installed))
                     HostPath = installed;
             }

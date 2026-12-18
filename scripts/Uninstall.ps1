@@ -2,7 +2,7 @@ $ErrorActionPreference='Stop'
 $admin=([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if(!$admin){$p=Start-Process powershell.exe -Verb RunAs -ArgumentList ('-NoProfile -File "'+$PSCommandPath+'"') -Wait -PassThru;exit $p.ExitCode}
 $root=Join-Path $env:ProgramW6432 'WiredCast'
-$dir=Join-Path $root '1.0.2'
+$dir=Join-Path $root '1.0.3'
 if([IO.Path]::GetFullPath($PSScriptRoot) -ne $dir){throw 'Run the installed uninstaller from Windows Installed apps.'}
 if(Get-Process WiredCast,KVM -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'KVM' -or $_.Path -eq "$dir\kvm\KVM.exe" }){throw 'Close WiredCast and exit KVM before uninstalling.'}
 . "$dir\UsbService.ps1"

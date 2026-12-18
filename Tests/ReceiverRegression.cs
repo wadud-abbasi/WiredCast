@@ -13,6 +13,30 @@ internal static class ReceiverRegression
             throw new InvalidOperationException(message);
         Console.WriteLine("PASS " + message);
     }
+    static void DockChanges()
+    {
+        var recovery = new SharingRecovery();
+        Expect(!recovery.Observe("", false, 0, true), "wait for gateway");
+        Expect(recovery.Observe("dock A", false, 1, true), "first usable dock starts sharing");
+        Expect(!recovery.Observe("dock A", true, 2, true), "leave working sharing alone");
+        Expect(recovery.Observe("dock B", false, 3, true), "replace active but superseded uplink");
+        recovery.Failed(4);
+        Expect(!recovery.Observe("dock B", false, 8, true) &&
+               recovery.Observe("dock B", false, 9, true), "back off after temporary service failure");
+        recovery.Failed(10);
+        Expect(!recovery.Observe("", false, 11, true) &&
+               recovery.Observe("dock A", false, 12, true), "gateway returns without USB reconnect");
+        recovery.Failed(13);
+        Expect(!recovery.Observe("dock A", false, 120, false), "no repeated elevation prompts");
+        Expect(recovery.Observe("dock B", false, 121, true), "route change resets retry budget");
+        for (int n = 1; n <= 4; n++)
+        {
+            recovery.Failed(200 + 100 * n);
+            Expect(recovery.Observe("dock B", false, 280 + 100 * n, true) == (n <= 3),
+                   "bounded service retry " + n);
+        }
+        Expect(recovery.Observe("dock A", false, 700, true), "dock change after exhausted retries");
+    }
     static void ResolutionLink()
     {
         using (var editor = new ResolutionEditor(new Settings()))
@@ -157,11 +181,12 @@ internal static class ReceiverRegression
     static void Main()
     {
         Application.EnableVisualStyles();
+        DockChanges();
         ResolutionLink();
         var sandbox = @"Software\WiredCast-Test-" + Guid.NewGuid().ToString("N");
         try
         {
-            var entry = new StartupEntry(@"C:\Program Files\WiredCast\1.0.2\WiredCast.exe", sandbox);
+            var entry = new StartupEntry(@"C:\Program Files\WiredCast\1.0.3\WiredCast.exe", sandbox);
             Expect(!entry.AllowSignIn(), "no scheduled launch without the Run entry");
             entry.Enabled = true;
             Expect(entry.Enabled && entry.AllowSignIn(), "startup enabled for both launch paths");
